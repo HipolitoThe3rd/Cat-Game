@@ -1,4 +1,5 @@
-### Login panel: "Log in with Discord", the code to check, and who is logged in.
+### Login panel: "Log in with Google" / "Log in with Discord", the code to
+### check, and who is logged in.
 ### Built entirely in code so it needs no scene file; the office adds one, and
 ### any other room can too with add_child(AccountPanel.new()).
 class_name AccountPanel
@@ -8,6 +9,9 @@ const COLOR_ERROR := Color(0.95, 0.5, 0.45)
 const COLOR_OK := Color(0.4, 0.85, 0.4)
 const COLOR_HINT := Color(0.7, 0.7, 0.7)
 const DISCORD_BLURPLE := Color(0.345, 0.396, 0.949)
+const GOOGLE_WHITE := Color(1, 1, 1)
+const GOOGLE_TEXT := Color(0.12, 0.12, 0.12)
+const PROVIDER_NAMES := {"google": "Google", "discord": "Discord"}
 
 var _avatar: TextureRect
 var _title: Label
@@ -107,19 +111,45 @@ func _label(box: VBoxContainer, font_size: int) -> Label:
 	return label
 
 
+## Colors a button like Google's or Discord's own login buttons.
+func _brand(button: Button, bg: Color, fg: Color) -> void:
+	for state in ["normal", "hover", "pressed", "focus"]:
+		var box := StyleBoxFlat.new()
+		box.bg_color = bg.darkened(0.12) if state == "pressed" else (bg.lightened(0.08) if state == "hover" else bg)
+		box.set_corner_radius_all(8)
+		box.set_content_margin_all(10)
+		if state == "focus":
+			box.draw_center = false
+			box.border_color = fg
+			box.set_border_width_all(2)
+		button.add_theme_stylebox_override(state, box)
+	for color in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+		button.add_theme_color_override(color, fg)
+
+
+func _unbrand(button: Button) -> void:
+	for state in ["normal", "hover", "pressed", "focus"]:
+		button.remove_theme_stylebox_override(state)
+	for color in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+		button.remove_theme_color_override(color)
+
+
 func _refresh() -> void:
 	_status.remove_theme_color_override("font_color")
 	_code.visible = false
 	_avatar.visible = false
 	_second_button.visible = false
 	_main_button.disabled = false
-	_main_button.remove_theme_color_override("font_color")
-	_main_button.remove_theme_stylebox_override("normal")
+	_second_button.disabled = false
+	_unbrand(_main_button)
+	_unbrand(_second_button)
 
 	if Account.is_logged_in():
 		_title.text = "Logged in as %s" % Account.display_name
-		_info.text = ("@%s\n\nYour progress, letters and friend code are saved to your account, "
-			% Account.username + "so you can pick them up on any device.")
+		_info.text = ("Your progress, letters and friend code are saved to your account, "
+			+ "so you can pick them up on any device.")
+		if not Account.username.is_empty():
+			_info.text = "@%s\n\n%s" % [Account.username, _info.text]
 		_code.text = _supporter_text()
 		_code.add_theme_font_size_override("font_size", 22)
 		_code.add_theme_color_override("font_color",
@@ -132,7 +162,7 @@ func _refresh() -> void:
 		_second_button.visible = true
 		_show_avatar(Account.avatar_url)
 	elif Account.is_logging_in():
-		_title.text = "Log in with Discord"
+		_title.text = "Log in with %s" % PROVIDER_NAMES.get(Account.login_provider, "Discord")
 		_info.text = "Your login page will show this code. Only continue if it matches:"
 		_code.text = Account.login_code
 		_code.add_theme_font_size_override("font_size", 44)
@@ -145,22 +175,22 @@ func _refresh() -> void:
 		_second_button.visible = true
 	else:
 		_title.text = "Your account"
-		_info.text = ("Log in with Discord to keep your progress, letters and friend code "
-			+ "on every device you play on.\n\nWithout logging in, this device keeps its own save.")
+		_info.text = ("Log in with Google or Discord to keep your progress, letters and friend "
+			+ "code on every device you play on.\n\nWithout logging in, this device keeps its own save.")
 		_status.text = Account.login_error
 		_status.add_theme_color_override("font_color", COLOR_ERROR)
-		_main_button.text = "Log in with Discord"
-		var blurple := StyleBoxFlat.new()
-		blurple.bg_color = DISCORD_BLURPLE
-		blurple.set_corner_radius_all(8)
-		blurple.set_content_margin_all(10)
-		_main_button.add_theme_stylebox_override("normal", blurple)
-		_main_button.add_theme_color_override("font_color", Color.WHITE)
+		_main_button.text = "Log in with Google"
+		_brand(_main_button, GOOGLE_WHITE, GOOGLE_TEXT)
+		_second_button.text = "Log in with Discord"
+		_brand(_second_button, DISCORD_BLURPLE, Color.WHITE)
+		_second_button.visible = true
 
 
 func _supporter_text() -> String:
 	if Account.is_supporter():
 		return "%s supporter - thank you!" % Account.tier_name()
+	if not Account.has_discord:
+		return "Link your Discord account at steelfishstudios.com/account.html to get supporter perks."
 	if not Account.in_discord_server:
 		return "Join our Discord server to get supporter perks when you back us."
 	return "Back us on Ko-fi, Patreon or SubscribeStar for supporter perks!"
@@ -179,7 +209,9 @@ func _show_avatar(url: String) -> void:
 	var result: Array = await http.request_completed
 	http.queue_free()
 	var image := Image.new()
-	if result[1] == 200 and image.load_png_from_buffer(result[3]) == OK:
+	# Discord avatars are PNG; Google profile pictures are JPEG.
+	if result[1] == 200 and (image.load_png_from_buffer(result[3]) == OK
+			or image.load_jpg_from_buffer(result[3]) == OK or image.load_webp_from_buffer(result[3]) == OK):
 		_avatar.texture = ImageTexture.create_from_image(image)
 		_avatar.visible = Account.is_logged_in()
 
@@ -196,17 +228,15 @@ func _on_main_pressed() -> void:
 	elif Account.is_logging_in():
 		Account.open_login_page()
 	else:
-		_main_button.disabled = true
-		_status.text = "Connecting..."
-		_status.remove_theme_color_override("font_color")
-		await Account.start_login()
-		if is_inside_tree():
-			_refresh()
+		_start_login("google")
 
 
 func _on_second_pressed() -> void:
 	if Account.is_logging_in():
 		Account.cancel_login()
+		return
+	if not Account.is_logged_in():
+		_start_login("discord")
 		return
 	var dialog := ConfirmationDialog.new()
 	dialog.title = "Log out?"
@@ -220,3 +250,13 @@ func _on_second_pressed() -> void:
 			dialog.queue_free.call_deferred())
 	add_child(dialog)
 	dialog.popup_centered(Vector2i(460, 0))
+
+
+func _start_login(provider: String) -> void:
+	_main_button.disabled = true
+	_second_button.disabled = true
+	_status.text = "Connecting..."
+	_status.remove_theme_color_override("font_color")
+	await Account.start_login(provider)
+	if is_inside_tree():
+		_refresh()

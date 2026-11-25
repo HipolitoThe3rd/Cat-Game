@@ -1,5 +1,7 @@
-## "Log in with Discord" and cloud saves, through the account API on the Steel
-## Fish Studios website (netlify/functions/account-api.mjs there).
+## "Log in with Google" or "Log in with Discord" and cloud saves, through the
+## account API on the Steel Fish Studios website
+## (netlify/functions/account-api.mjs there). One account can have both linked
+## (on steelfishstudios.com/account.html), and either opens it.
 ##
 ## Without a login the game saves to this device only, as it always has. Once
 ## logged in, the game switches to the account's own save, uploads it a minute
@@ -35,9 +37,13 @@ var avatar_url := ""
 # save. Re-checked on launch and when the account panel opens.
 var supporter_tier: int = Tier.NONE
 var in_discord_server := false
+# Supporter perks come from Discord roles, so they need a linked Discord login.
+var has_discord := true
 
 # Login in progress: show login_code in the game, then send the player to
-# login_url. login_error explains the last failed attempt.
+# login_url (on login_provider's site: "google" or "discord"). login_error
+# explains the last failed attempt.
+var login_provider := ""
 var login_code := ""
 var login_url := ""
 var login_error := ""
@@ -115,9 +121,10 @@ func refresh_supporter(force := false) -> void:
 		_set_supporter(res.data)
 
 
-## Asks the website for a login. On success login_code and login_url are set;
-## show the code, then call open_login_page() from a button press.
-func start_login() -> void:
+## Asks the website for a login with "google" or "discord". On success
+## login_code and login_url are set; show the code, then call
+## open_login_page() from a button press.
+func start_login(provider := "discord") -> void:
 	if is_logged_in() or is_logging_in() or _busy_login:
 		return
 	login_error = ""
@@ -126,7 +133,7 @@ func start_login() -> void:
 		return
 
 	_busy_login = true
-	var body := {}
+	var body := {"provider": provider}
 	if OS.has_feature("web"):
 		# Lets the login page bring the player back if it had to open in this tab.
 		body["return_to"] = str(JavaScriptBridge.eval("window.location.href"))
@@ -136,6 +143,7 @@ func start_login() -> void:
 		_fail_login(res.error)
 		return
 
+	login_provider = provider
 	_login_id = str(res.data.get("login_id", ""))
 	_poll_secret = str(res.data.get("poll_secret", ""))
 	login_code = str(res.data.get("code", ""))
@@ -146,7 +154,7 @@ func start_login() -> void:
 	changed.emit()
 
 
-## Opens the Discord login in the browser. Call it straight from a button press:
+## Opens the Google or Discord login in the browser. Call it straight from a button press:
 ## browsers only allow new tabs right after a click.
 func open_login_page() -> void:
 	if login_url.is_empty():
@@ -388,6 +396,7 @@ func _drop_account() -> void:
 	avatar_url = ""
 	supporter_tier = Tier.NONE
 	in_discord_server = false
+	has_discord = true
 	_revision = 0
 	_dirty = false
 	_mail_linked = false
@@ -416,6 +425,8 @@ func _set_profile(profile) -> void:
 	display_name = str(profile.get("display_name", display_name))
 	username = str(profile.get("username", username))
 	avatar_url = str(profile.get("avatar_url", avatar_url))
+	if profile.has("discord_id"):
+		has_discord = profile.discord_id != null and str(profile.discord_id) != ""
 	_set_supporter(profile.get("supporter"))
 
 
@@ -482,6 +493,8 @@ func _load() -> void:
 	avatar_url = str(cfg.get_value("account", "avatar_url", ""))
 	supporter_tier = int(cfg.get_value("account", "supporter_tier", Tier.NONE))
 	in_discord_server = bool(cfg.get_value("account", "in_discord_server", false))
+	# Saves from before Google logins were all Discord accounts.
+	has_discord = bool(cfg.get_value("account", "has_discord", true))
 	_revision = int(cfg.get_value("sync", "revision", 0))
 	_dirty = bool(cfg.get_value("sync", "dirty", false))
 	_mail_linked = bool(cfg.get_value("sync", "mail_linked", false))
@@ -501,6 +514,7 @@ func _save() -> void:
 	cfg.set_value("account", "avatar_url", avatar_url)
 	cfg.set_value("account", "supporter_tier", supporter_tier)
 	cfg.set_value("account", "in_discord_server", in_discord_server)
+	cfg.set_value("account", "has_discord", has_discord)
 	cfg.set_value("sync", "revision", _revision)
 	cfg.set_value("sync", "dirty", _dirty)
 	cfg.set_value("sync", "mail_linked", _mail_linked)
@@ -510,6 +524,7 @@ func _save() -> void:
 
 func _save_pending_login() -> void:
 	var cfg := ConfigFile.new()
+	cfg.set_value("login", "provider", login_provider)
 	cfg.set_value("login", "id", _login_id)
 	cfg.set_value("login", "poll_secret", _poll_secret)
 	cfg.set_value("login", "code", login_code)
@@ -527,6 +542,7 @@ func _load_pending_login() -> void:
 	if Time.get_unix_time_from_system() > _login_expires_unix:
 		DirAccess.remove_absolute(LOGIN_FILE)
 		return
+	login_provider = str(cfg.get_value("login", "provider", "discord"))
 	_login_id = str(cfg.get_value("login", "id", ""))
 	_poll_secret = str(cfg.get_value("login", "poll_secret", ""))
 	login_code = str(cfg.get_value("login", "code", ""))
@@ -534,6 +550,7 @@ func _load_pending_login() -> void:
 
 
 func _clear_pending_login() -> void:
+	login_provider = ""
 	_login_id = ""
 	_poll_secret = ""
 	login_code = ""
