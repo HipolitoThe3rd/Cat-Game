@@ -48,6 +48,16 @@ func _ready() -> void:
 	sprite.flip_h = bool(data.get("flip", randf() < 0.5))
 	position = Vector2(float(data.get("x", position.x)), float(data.get("y", position.y)))
 
+	# A puddle on the same spot as one already on the floor is just extra mess:
+	# it goes away by itself so puddles can't pile up endlessly.
+	for other in get_parent().get_children():
+		if other != self and other is PeePuddle and not other.is_queued_for_deletion() \
+				and Global.puddles_overlap(other.data, data):
+			Global.wipe_pee_puddle(int(data.get("id", -1)))
+			set_process(false)
+			queue_free()
+			return
+
 
 # Called every frame. 'delta' is the elapsed time since the previous frame.
 func _process(delta: float) -> void:

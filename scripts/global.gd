@@ -98,6 +98,10 @@ const PUDDLE_MAX_X := 1042.0
 const PUDDLE_MIN_Y := 560.0 # on the hallway floor, in front of the wall line
 const PUDDLE_MAX_Y := 610.0
 const PUDDLE_VARIANTS := 4
+# A puddle this close to another one counts as the same spot and is dropped, so
+# puddles can never pile up without limit (at most ~11 fit across a section).
+const PUDDLE_SAME_SPOT_X := 90.0
+const PUDDLE_SAME_SPOT_Y := 40.0
 var litter_mats := 0 # mats owned, including the one lying in the hallway
 var litter_mat_uses := 0 # accidents the current mat has already caught
 var pee_puddles: Array = [] # {id, section, x, y, variant, flip}
@@ -470,9 +474,24 @@ func have_accident(spot: Dictionary = {}) -> Dictionary:
 			"flip": randf() < 0.5,
 		}
 		_next_puddle_id += 1
-		pee_puddles.append(puddle)
+		if not puddle_spot_taken(puddle):
+			pee_puddles.append(puddle)
 	accident_happened.emit(puddle)
 	return puddle
+
+
+## Whether a puddle at this spot would land on one that is already there.
+func puddle_spot_taken(puddle: Dictionary) -> bool:
+	for other in pee_puddles:
+		if int(other.get("id", -1)) != int(puddle.get("id", -2)) and puddles_overlap(other, puddle):
+			return true
+	return false
+
+
+static func puddles_overlap(a: Dictionary, b: Dictionary) -> bool:
+	return str(a.get("section", HUB_SECTION)) == str(b.get("section", HUB_SECTION)) \
+		and absf(float(a.get("x", 0.0)) - float(b.get("x", 0.0))) < PUDDLE_SAME_SPOT_X \
+		and absf(float(a.get("y", 0.0)) - float(b.get("y", 0.0))) < PUDDLE_SAME_SPOT_Y
 
 
 func wipe_pee_puddle(id: int) -> void:
