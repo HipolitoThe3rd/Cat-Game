@@ -32,6 +32,11 @@ const SLIDE_TIME := 0.35
 const SWIPE_COMMIT := 0.25 # fraction of the screen a swipe must cover to switch
 const SWIPE_FLICK_SPEED := 900.0 # px/s; a quick flick switches even if short
 
+const PUDDLE_SCENE := preload("res://scenes/prefabs/pee_puddle.tscn")
+const LITTER_MAT_SCENE := preload("res://scenes/prefabs/litter_mat.tscn")
+const LITTER_MAT_SECTION := "HallwayStart"
+const LITTER_MAT_POS := Vector2(930, 585) # section-local, on the floor
+
 var _home_x := {} # section name -> its x while HallwayStart is on screen
 var _section_width := 1152.0
 var _current := "HallwayStart"
@@ -50,6 +55,8 @@ var _cat_section := "HallwayStart" # the section Crispy is in
 var _cat_follows := true # decided when a move starts, from his mood then
 var _cat_parked := false # true while he is off in another section
 var _cat_parked_x := 0.0 # his x within his section while parked
+var _over_cat := false # the pointer is over Crispy
+var _hovered_puddles := {} # PeePuddle -> true while the pointer is over it
 
 ## DEFAULT FUNCTIONS
 func _ready() -> void:
@@ -60,6 +67,7 @@ func _ready() -> void:
 		Input.set_custom_mouse_cursor(Global.cursor_default)
 
 	_setup_hallway()
+	_setup_accidents()
 
 	# When Crispy is in a good mood he brings new mail (a paycheck, say) to you
 	# himself. Otherwise it waits in the office mailbox. Checked before the
@@ -78,6 +86,8 @@ func _ready() -> void:
 func  _process(delta: float) -> void:
 	#print("Cat's mood: ", Global.mood)
 	_update_edge_hover()
+	for puddle in get_tree().get_nodes_in_group("pee_puddles"):
+		puddle.wipeable = not _popup_open()
 	# Mail that arrived while Crispy was grumpy: he fetches it once he cheers up.
 	_delivery_check -= delta
 	if _delivery_check <= 0.0:
@@ -142,23 +152,31 @@ func  _process(delta: float) -> void:
 ## SIGNALS
 func _on_cat_mouse_entered() -> void:
 	#print("cursor entered cat")
-	if Global.web_version:
-		if Global.mood >= 95:
-			Input.set_custom_mouse_cursor(Global.smcursor_secret)
-		else:
-			Input.set_custom_mouse_cursor(Global.smcursor_pet)
-	else:
-		if Global.mood >= 95:
-			Input.set_custom_mouse_cursor(Global.cursor_secret)
-		else:
-			Input.set_custom_mouse_cursor(Global.cursor_pet)
+	_over_cat = true
+	_apply_cursor()
 
 func _on_cat_mouse_exited() -> void:
 	#print("cursor exited cat")
-	if Global.web_version:
-		Input.set_custom_mouse_cursor(Global.smcursor_default)
+	_over_cat = false
+	_apply_cursor()
+
+## The cursor for whatever the pointer is over, away from the swipe edges
+## (_update_edge_hover() owns the cursor while an edge is hovered). Puddles win
+## over Crispy, since he can stand on top of one that needs wiping.
+func _apply_cursor() -> void:
+	if _hover_side != 0:
+		return
+	var web: bool = Global.web_version
+	if not _hovered_puddles.is_empty():
+		var wipe: Texture2D = Global.smcursor_wipe if web else Global.cursor_wipe
+		Input.set_custom_mouse_cursor(wipe, Input.CURSOR_ARROW, wipe.get_size() / 2.0)
+	elif _over_cat:
+		if Global.mood >= 95:
+			Input.set_custom_mouse_cursor(Global.smcursor_secret if web else Global.cursor_secret)
+		else:
+			Input.set_custom_mouse_cursor(Global.smcursor_pet if web else Global.cursor_pet)
 	else:
-		Input.set_custom_mouse_cursor(Global.cursor_default)
+		Input.set_custom_mouse_cursor(Global.smcursor_default if web else Global.cursor_default)
 
 func _on_cat_input_event(_viewport: Node, event: InputEvent, _shape_idx: int) -> void:
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
@@ -192,6 +210,48 @@ func _on_door_office_pressed() -> void:
 
 func _on_door_options_pressed() -> void:
 	get_tree().change_scene_to_file(room_options)
+
+
+## ---------------------------------------------------------------------------
+## Accidents: puddles to wipe up, and the litter mat
+## ---------------------------------------------------------------------------
+
+func _setup_accidents() -> void:
+	var mat: LitterMat = LITTER_MAT_SCENE.instantiate()
+	mat.position = LITTER_MAT_POS
+	get_node(LITTER_MAT_SECTION).add_child(mat)
+	for puddle in Global.pee_puddles:
+		_spawn_puddle(puddle)
+	Global.accident_happened.connect(_on_accident_happened)
+
+
+## Puddles live in the section they were made in, so they slide with it.
+func _spawn_puddle(data: Dictionary) -> void:
+	var section := str(data.get("section", Global.HUB_SECTION))
+	if not section in SECTIONS:
+		section = Global.HUB_SECTION
+	var puddle: PeePuddle = PUDDLE_SCENE.instantiate().setup(data)
+	puddle.add_to_group("pee_puddles")
+	puddle.hover_changed.connect(_on_puddle_hover_changed)
+	get_node(section).add_child(puddle)
+
+
+func _on_accident_happened(puddle: Dictionary) -> void:
+	if not puddle.is_empty():
+		_spawn_puddle(puddle)
+
+
+func _on_puddle_hover_changed(puddle: PeePuddle, is_hovered: bool) -> void:
+	if is_hovered:
+		_hovered_puddles[puddle] = true
+	else:
+		_hovered_puddles.erase(puddle)
+	_apply_cursor()
+
+
+## Where Crispy is standing, for cat_hub.gd to put a puddle under him.
+func cat_floor_spot() -> Dictionary:
+	return {"section": _cat_section, "x": _cat.position.x - get_node(_cat_section).position.x}
 
 
 ## ---------------------------------------------------------------------------
@@ -380,7 +440,7 @@ func _update_edge_hover() -> void:
 	_hover_side = side
 	_show_edge_glow(side)
 	if side == 0:
-		Input.set_custom_mouse_cursor(Global.smcursor_default if Global.web_version else Global.cursor_default)
+		_apply_cursor()
 		return
 	var shift: Texture2D = Global.smcursor_shift if Global.web_version else Global.cursor_shift
 	if side == -1:

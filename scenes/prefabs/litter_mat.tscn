@@ -1,0 +1,19 @@
+[gd_scene load_steps=4 format=3 uid="uid://dw3flednjmxxu"]
+
+[ext_resource type="Script" uid="uid://bc2qdx82vpf87" path="res://scripts/litter_mat.gd" id="1_r3gsa"]
+[ext_resource type="Texture2D" uid="uid://b4n6brnpmrp0y" path="res://sprites/hub_props/litter_mat.png" id="2_xnyx6"]
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_rfj67"]
+size = Vector2(1193, 357)
+
+[node name="LitterMat" type="Node2D"]
+scale = Vector2(0.17, 0.17)
+script = ExtResource("1_r3gsa")
+
+[node name="Sprite2D" type="Sprite2D" parent="."]
+texture = ExtResource("2_xnyx6")
+
+[node name="Area2D" type="Area2D" parent="."]
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="Area2D"]
+shape = SubResource("RectangleShape2D_rfj67")

@@ -9,7 +9,8 @@ const COLOR_GOLD := Color(1.0, 0.84, 0.3)
 const COLOR_ERROR := Color(0.95, 0.5, 0.45)
 const COLOR_OK := Color(0.4, 0.85, 0.4)
 const COLOR_HINT := Color(0.7, 0.7, 0.7)
-const FOOD_BAG_ICON := "res://sprites/mood_and_room_icons/hunger.png"
+const FOOD_BAG_ICON := "res://sprites/mood_and_room_icons/food_bag.png"
+const LITTER_MAT_ICON := "res://sprites/mood_and_room_icons/litter_bag.png"
 
 var _panel: PanelContainer
 var _title: Label
@@ -20,6 +21,7 @@ var _status: Label
 var _patterns_grid: GridContainer
 var _food_status: Label
 var _food_button: Button
+var _mat_status: Label
 
 
 func _init() -> void:
@@ -105,6 +107,7 @@ func _turn_off() -> void:
 func _process(_delta: float) -> void:
 	_wallet.text = "%d Kitcoins" % Global.kitcoins
 	_refresh_food_bag()
+	_refresh_litter_mats()
 
 
 ## ---------------------------------------------------------------------------
@@ -176,12 +179,14 @@ func _show_store() -> void:
 	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	list.add_theme_constant_override("separation", 16)
 	list.add_child(_food_bag_card())
+	list.add_child(_litter_mat_card())
 	supplies.add_child(list)
 	tabs.add_child(supplies)
 
 	_show_screen("Online Store", tabs, true)
 	_fill_patterns()
 	_refresh_food_bag()
+	_refresh_litter_mats()
 
 
 ## ---------------------------------------------------------------------------
@@ -258,13 +263,16 @@ func _use_pattern(id: String) -> void:
 ## Store: supplies
 ## ---------------------------------------------------------------------------
 
-func _food_bag_card() -> Control:
+## One row of the Supplies tab: icon, name, description, a status line (which
+## the card's refresh function fills in) and a Buy button. Returns
+## [card, status label, button].
+func _supply_card(icon_path: String, title_text: String, blurb_text: String,
+		price: int, action: Callable) -> Array:
 	var card := HBoxContainer.new()
 	card.add_theme_constant_override("separation", 20)
 
 	var icon := TextureRect.new()
-	if ResourceLoader.exists(FOOD_BAG_ICON):
-		icon.texture = load(FOOD_BAG_ICON)
+	icon.texture = _icon_texture(icon_path)
 	icon.custom_minimum_size = Vector2(96, 96)
 	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
@@ -274,23 +282,63 @@ func _food_bag_card() -> Control:
 	text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	card.add_child(text)
 	var title := Label.new()
-	title.text = "Food Bag"
+	title.text = title_text
 	title.add_theme_font_size_override("font_size", 24)
 	text.add_child(title)
 	var blurb := Label.new()
-	blurb.text = ("Crispy feeds himself for a week: his Hunger won't drop below %d. "
-		+ "Buying another while one is open adds another week.") % int(Global.FOOD_BAG_MIN_HUNGER)
+	blurb.text = blurb_text
 	blurb.add_theme_font_size_override("font_size", 16)
 	blurb.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	text.add_child(blurb)
-	_food_status = Label.new()
-	_food_status.add_theme_font_size_override("font_size", 16)
-	text.add_child(_food_status)
+	var status := Label.new()
+	status.add_theme_font_size_override("font_size", 16)
+	text.add_child(status)
 
-	_food_button = _button("Buy - %d Kitcoins" % Global.FOOD_BAG_PRICE, 18, _buy_food_bag)
-	_food_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	card.add_child(_food_button)
-	return card
+	var button := _button("Buy - %d Kitcoins" % price, 18, action)
+	button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	card.add_child(button)
+	return [card, status, button]
+
+
+## Store icons are drawn on a big transparent canvas; trim it to the drawing
+## so it fills the icon slot instead of sitting small in one corner.
+static func _icon_texture(path: String) -> Texture2D:
+	if not ResourceLoader.exists(path):
+		return null
+	var texture: Texture2D = load(path)
+	var image := texture.get_image()
+	if image == null:
+		return texture
+	if image.is_compressed():
+		image.decompress()
+	var used := image.get_used_rect()
+	if used.size.x <= 0 or used.size.y <= 0 or used.size == image.get_size():
+		return texture
+	var atlas := AtlasTexture.new()
+	atlas.atlas = texture
+	atlas.region = Rect2(used)
+	return atlas
+
+
+func _food_bag_card() -> Control:
+	var parts := _supply_card(FOOD_BAG_ICON, "Food Bag",
+		("Crispy feeds himself for a week: his Hunger won't drop below %d. "
+		+ "Buying another while one is open adds another week.") % int(Global.FOOD_BAG_MIN_HUNGER),
+		Global.FOOD_BAG_PRICE, _buy_food_bag)
+	_food_status = parts[1]
+	_food_button = parts[2]
+	return parts[0]
+
+
+func _litter_mat_card() -> Control:
+	var parts := _supply_card(LITTER_MAT_ICON, "Litter Bag",
+		("A bag of %d litter mats. One goes down in the hallway and catches "
+		+ "Crispy's accidents so you don't have to wipe up puddles. Each mat "
+		+ "lasts %d accidents, then the next one from the bag replaces it.")
+		% [Global.LITTER_BAG_MATS, Global.LITTER_MAT_USES],
+		Global.LITTER_MAT_PRICE, _buy_litter_mat)
+	_mat_status = parts[1]
+	return parts[0]
 
 
 func _refresh_food_bag() -> void:
@@ -303,6 +351,32 @@ func _refresh_food_bag() -> void:
 	else:
 		_food_status.text = "Not in use."
 		_food_status.add_theme_color_override("font_color", COLOR_HINT)
+
+
+func _refresh_litter_mats() -> void:
+	if _mat_status == null or not is_instance_valid(_mat_status) or _mat_status.is_queued_for_deletion():
+		return
+	var mats: int = Global.litter_mats
+	if mats <= 0:
+		_mat_status.text = "None down."
+		_mat_status.add_theme_color_override("font_color", COLOR_HINT)
+		return
+	var text := "Down in the hallway (%s)." % ("used once" if Global.litter_mat_uses > 0 else "fresh")
+	if mats > 1:
+		text += " %d spare%s." % [mats - 1, "" if mats == 2 else "s"]
+	_mat_status.text = text
+	_mat_status.add_theme_color_override("font_color", COLOR_OK)
+
+
+func _buy_litter_mat() -> void:
+	if Global.kitcoins < Global.LITTER_MAT_PRICE:
+		_say("You need %d more Kitcoins for a Litter Bag." % (Global.LITTER_MAT_PRICE - Global.kitcoins), COLOR_ERROR)
+		return
+	var first: bool = Global.litter_mats == 0
+	if Global.buy_litter_mat():
+		_say(("Litter Bag opened! A mat is down in the hallway and %d are spares." % (Global.LITTER_BAG_MATS - 1))
+			if first else "%d more litter mats stored for later." % Global.LITTER_BAG_MATS, COLOR_OK)
+	_refresh_litter_mats()
 
 
 func _buy_food_bag() -> void:

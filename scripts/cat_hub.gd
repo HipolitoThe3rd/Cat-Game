@@ -129,8 +129,8 @@ func update_timers(delta: float) -> void:
 		Global.bladder = max(0, Global.bladder - 0.2)  # Bladder slowly drains over time
 
 		if Global.bladder <= 0:
-			Global.cleanliness = max(0, Global.cleanliness - 30)
-			Global.bladder = 100
+			var hub := get_parent()
+			Global.have_accident(hub.cat_floor_spot() if hub.has_method("cat_floor_spot") else {})
 		
 		stat_decay_timer = 1.0
 

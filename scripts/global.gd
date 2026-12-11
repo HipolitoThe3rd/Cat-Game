@@ -15,6 +15,7 @@ var cursor_scooper_pressed = load("res://sprites/cursors/cursor_scooper_pressed.
 var cursor_laser = load("res://sprites/cursors/cursor_laser.png")
 var cursor_laser_pressed = load("res://sprites/cursors/cursor_laser_pressed.png")
 var cursor_secret = load("res://sprites/cursors/cursor_secret.png")
+var cursor_wipe = load("res://sprites/cursors/cursor_wipe.png")
 
 # small cursors for web version
 var smcursor_default = load("res://sprites/cursors/smcursor_default.png")
@@ -27,6 +28,7 @@ var smcursor_scooper_pressed = load("res://sprites/cursors/smcursor_scooper_pres
 var smcursor_laser = load("res://sprites/cursors/smcursor_laser.png")
 var smcursor_laser_pressed = load("res://sprites/cursors/smcursor_laser_pressed.png")
 var smcursor_secret = load("res://sprites/cursors/smcursor_secret.png")
+var smcursor_wipe = load("res://sprites/cursors/smcursor_wipe.png")
 
 
 # Tracks the cursor path
@@ -60,6 +62,13 @@ const TOUCH_TOOLS := {
 const TOUCH_CURSOR_SIZE := 128.0
 var _touch_cursor: Sprite2D
 var _touches := {} # finger index -> screen position
+# While a finger or pen is in use the system mouse cursor is hidden, so it does
+# not sit next to the tool sprite drawn above (on a 2-in-1 both used to show).
+# A real mouse moving again brings it back; emulated or leftover mouse events
+# that trail just behind a touch are ignored.
+const TOUCH_MOUSE_GRACE_MS := 500
+var _touch_mode := false
+var _last_touch_ms := -TOUCH_MOUSE_GRACE_MS
 
 # Cat mood system globals
 var mood = 50 # how happy the cat is, 0 to 100: the average of the six needs below (see update_mood())
@@ -74,6 +83,28 @@ var bladder = 100 # 0 to 100, decreases over time/activity; at 0 cat soils itsel
 
 # Misc variables
 var poop_in_litterbox = 0 # how much poop is in the litterbox; default 0
+
+# Accidents ------------------------------------------------------------------
+# Every accident leaves a puddle in the hallway that has to be wiped up, unless
+# a litter mat is down: the mat catches it instead, turning yellow after the
+# first use and being thrown away after the second.
+const ACCIDENT_CLEANLINESS_COST := 30.0
+const LITTER_MAT_PRICE := 30 # for a whole Litter Bag
+const LITTER_BAG_MATS := 5 # mats in one Litter Bag from the store
+const LITTER_MAT_USES := 2
+const HUB_SECTION := "HallwayStart" # where puddles go if the cat was elsewhere
+const PUDDLE_MIN_X := 110.0 # section-local x range, clear of the swipe edges
+const PUDDLE_MAX_X := 1042.0
+const PUDDLE_MIN_Y := 560.0 # on the hallway floor, in front of the wall line
+const PUDDLE_MAX_Y := 610.0
+const PUDDLE_VARIANTS := 4
+var litter_mats := 0 # mats owned, including the one lying in the hallway
+var litter_mat_uses := 0 # accidents the current mat has already caught
+var pee_puddles: Array = [] # {id, section, x, y, variant, flip}
+var _next_puddle_id := 1
+## Fires after every accident. puddle is the new puddle, or empty if a litter
+## mat caught it.
+signal accident_happened(puddle: Dictionary)
 
 # Playroom laser maze; dynamic difficulty adjustment nudges this up on every
 # win and back down every time the player has to hit Reset. 0 is gentlest.
@@ -224,7 +255,6 @@ const OFFLINE_AFFECTION_PER_HOUR := 3.0      # misses you
 const OFFLINE_BLADDER_PER_HOUR := 6.0
 const OFFLINE_ENERGY_PER_HOUR := 10.0        # goes UP: the cat naps while away
 
-const OFFLINE_ACCIDENT_CLEANLINESS_COST := 30.0
 const OFFLINE_MAX_ACCIDENTS := 2
 
 # Every absence longer than this is treated identically. Two days away should
@@ -276,8 +306,23 @@ func _input(event: InputEvent) -> void:
 			_touches[event.index] = event.position
 		else:
 			_touches.erase(event.index)
+		_note_touch()
 	elif event is InputEventScreenDrag:
 		_touches[event.index] = event.position
+		_note_touch()
+	elif event is InputEventMouseMotion and _touch_mode \
+			and event.device != InputEvent.DEVICE_ID_EMULATION \
+			and _touches.is_empty() \
+			and Time.get_ticks_msec() - _last_touch_ms > TOUCH_MOUSE_GRACE_MS:
+		_touch_mode = false
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+
+func _note_touch() -> void:
+	_last_touch_ms = Time.get_ticks_msec()
+	if not _touch_mode:
+		_touch_mode = true
+		Input.mouse_mode = Input.MOUSE_MODE_HIDDEN
 
 
 func _process(delta: float) -> void:
@@ -387,6 +432,54 @@ func buy_food_bag() -> bool:
 	hunger = maxf(hunger, FOOD_BAG_MIN_HUNGER)
 	save_game()
 	return true
+
+
+## Buys a Litter Bag of LITTER_BAG_MATS mats. If none is down yet the first
+## goes straight into the hallway; the rest wait as spares to replace it, one at
+## a time. Returns whether it worked.
+func buy_litter_mat() -> bool:
+	if not spend_kitcoins(LITTER_MAT_PRICE):
+		return false
+	litter_mats += LITTER_BAG_MATS
+	save_game()
+	return true
+
+
+## Crispy's bladder ran out. spot is {section, x} for where he was standing in
+## the hallway; without one the puddle lands somewhere random. Returns the new
+## puddle, or an empty dictionary if a litter mat caught it.
+func have_accident(spot: Dictionary = {}) -> Dictionary:
+	bladder = 100
+	var puddle := {}
+	if litter_mats > 0:
+		litter_mat_uses += 1
+		if litter_mat_uses >= LITTER_MAT_USES:
+			litter_mats -= 1
+			litter_mat_uses = 0
+	else:
+		cleanliness = maxf(0.0, cleanliness - ACCIDENT_CLEANLINESS_COST)
+		var x := randf_range(PUDDLE_MIN_X, PUDDLE_MAX_X)
+		if spot.has("x"):
+			x = clampf(float(spot.x), PUDDLE_MIN_X, PUDDLE_MAX_X)
+		puddle = {
+			"id": _next_puddle_id,
+			"section": str(spot.get("section", HUB_SECTION)),
+			"x": x,
+			"y": randf_range(PUDDLE_MIN_Y, PUDDLE_MAX_Y),
+			"variant": randi() % PUDDLE_VARIANTS,
+			"flip": randf() < 0.5,
+		}
+		_next_puddle_id += 1
+		pee_puddles.append(puddle)
+	accident_happened.emit(puddle)
+	return puddle
+
+
+func wipe_pee_puddle(id: int) -> void:
+	for i in pee_puddles.size():
+		if int(pee_puddles[i].get("id", -1)) == id:
+			pee_puddles.remove_at(i)
+			return
 
 
 func owns_mail_pattern(id: String) -> bool:
@@ -656,6 +749,10 @@ func build_save() -> ConfigFile:
 
 	cfg.set_value("world", "poop_in_litterbox", poop_in_litterbox)
 	cfg.set_value("world", "playroom_difficulty", playroom_difficulty)
+	cfg.set_value("world", "pee_puddles", pee_puddles)
+	cfg.set_value("world", "next_puddle_id", _next_puddle_id)
+	cfg.set_value("world", "litter_mats", litter_mats)
+	cfg.set_value("world", "litter_mat_uses", litter_mat_uses)
 
 	cfg.set_value("cosmetic", "skin", skin)
 
@@ -717,6 +814,17 @@ func apply_save(cfg: ConfigFile) -> bool:
 
 	poop_in_litterbox = int(cfg.get_value("world", "poop_in_litterbox", poop_in_litterbox))
 	playroom_difficulty = float(cfg.get_value("world", "playroom_difficulty", playroom_difficulty))
+	pee_puddles = []
+	var saved_puddles = cfg.get_value("world", "pee_puddles", [])
+	if saved_puddles is Array:
+		for p in saved_puddles:
+			if p is Dictionary and p.has("id") and p.has("x"):
+				pee_puddles.append(p)
+	_next_puddle_id = maxi(1, int(cfg.get_value("world", "next_puddle_id", 1)))
+	for p in pee_puddles:
+		_next_puddle_id = maxi(_next_puddle_id, int(p.id) + 1)
+	litter_mats = maxi(0, int(cfg.get_value("world", "litter_mats", 0)))
+	litter_mat_uses = clampi(int(cfg.get_value("world", "litter_mat_uses", 0)), 0, LITTER_MAT_USES - 1)
 
 	var saved_skin := int(cfg.get_value("cosmetic", "skin", skin))
 	skin = saved_skin if saved_skin in skins.values() else skins.CRISPY
@@ -814,14 +922,15 @@ func _apply_offline_decay(seconds: float) -> void:
 	energy = clamp(energy + OFFLINE_ENERGY_PER_HOUR * hours, 0.0, 100.0)
 
 	# Bladder wraps the same way it does in cat_hub.gd: each time it empties the
-	# cat has an accident and cleanliness takes the hit. Capped so that coming
-	# back after a long trip is a mess to clean up, not an unwinnable state.
+	# cat has an accident (a puddle, or a litter mat used up). Capped so that
+	# coming back after a long trip is a mess to clean up, not an unwinnable state.
 	var drained := OFFLINE_BLADDER_PER_HOUR * hours
 	var accidents := 0
+	var puddles := 0
 	while drained > 0.0 and drained >= bladder and accidents < OFFLINE_MAX_ACCIDENTS:
 		drained -= bladder
-		bladder = 100.0
-		cleanliness = maxf(0.0, cleanliness - OFFLINE_ACCIDENT_CLEANLINESS_COST)
+		if not have_accident().is_empty():
+			puddles += 1
 		accidents += 1
 	bladder = clamp(bladder - drained, 0.0, 100.0)
 
@@ -836,6 +945,7 @@ func _apply_offline_decay(seconds: float) -> void:
 		"hours_away": hours,
 		"was_capped": (seconds / 3600.0) > MAX_OFFLINE_HOURS,
 		"accidents": accidents,
+		"puddles": puddles,
 		"hunger_lost": old_hunger - hunger,
 		"cleanliness_lost": old_cleanliness - cleanliness,
 		"entertainment_lost": old_entertainment - entertainment,
@@ -865,6 +975,10 @@ func _reset_state() -> void:
 	update_mood()
 	poop_in_litterbox = 0
 	playroom_difficulty = 0.15
+	pee_puddles = []
+	_next_puddle_id = 1
+	litter_mats = 0
+	litter_mat_uses = 0
 	offline_summary = {}
 	kitcoins = 0
 	mail = []

@@ -16,7 +16,8 @@ const MIN_SPEED_FACTOR = 0.18   # dot right under his nose -> slow creep
 const STOP_DEADZONE = 6.0       # dot this close horizontally: stand still
 const ACCEL = 1100.0
 const DECEL = 1300.0
-const AIR_ACCEL = 380.0
+const AIR_ACCEL = 1000.0        # steering while falling: nearly as sharp as on the ground
+const AIR_MIN_SPEED_FACTOR = 0.6  # even a dot close by steers him at a useful pace
 
 const GRAVITY = 980.0
 const MAX_FALL = 900.0
@@ -108,8 +109,20 @@ func _physics_process(delta: float) -> void:
 		else:
 			velocity.x = move_toward(velocity.x, 0.0, DECEL * delta)
 			tip_off_ledge()
-	elif dir != 0 and jump_lock <= 0.0:
-		velocity.x = move_toward(velocity.x, target, AIR_ACCEL * delta)
+	elif laser_held and jump_lock <= 0.0:
+		# In the air he chases the dot wherever it is (no follow radius), so the
+		# player can still steer a fall into a better landing spot. With the dot
+		# right above or below him he stops drifting and drops straight down.
+		var air_target := 0.0
+		if absf(dx) > STOP_DEADZONE:
+			air_target = signf(dx) * RUN_SPEED * clampf(absf(dx) / RUN_DISTANCE, AIR_MIN_SPEED_FACTOR, 1.0)
+			facing = 1 if dx > 0.0 else -1
+		# Never brake a cat already flying the right way faster than that: a
+		# hop has to keep its speed to clear the gap.
+		var keeps_momentum := signf(air_target) == signf(velocity.x) \
+			and absf(velocity.x) > absf(air_target)
+		if not keeps_momentum:
+			velocity.x = move_toward(velocity.x, air_target, AIR_ACCEL * delta)
 
 	move_and_slide()
 	update_anim()
@@ -222,8 +235,7 @@ func update_timers(delta: float) -> void:
 		Global.bladder = max(0, Global.bladder - 0.2)  # Bladder slowly drains over time
 
 		if Global.bladder <= 0:
-			Global.cleanliness = max(0, Global.cleanliness - 30)
-			Global.bladder = 100
+			Global.have_accident() # leaves a puddle back in the hallway
 
 		stat_decay_timer = 1.0
 

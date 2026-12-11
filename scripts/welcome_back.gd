@@ -95,6 +95,13 @@ func _build_contents(box: VBoxContainer) -> void:
 		oops.text = ("Uh oh - there was an accident while you were out."
 			if accidents == 1
 			else "Uh oh - there were %d accidents while you were out." % accidents)
+		var puddles := int(_summary.get("puddles", accidents))
+		if puddles == 0:
+			oops.text += " Good thing the litter mat was down!"
+		elif puddles == 1:
+			oops.text += " Wipe up the puddle in the hallway."
+		else:
+			oops.text += " Wipe up the puddles in the hallway."
 		oops.add_theme_font_size_override("font_size", 18)
 		oops.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		oops.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
