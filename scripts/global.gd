@@ -131,6 +131,11 @@ var food_bag_until_unix := 0.0 # unix time the current food bag runs out
 # supporters of that tier or higher (see Account.Tier); they claim them for
 # the price, and keep them if they stop backing. A design whose image is not
 # there yet is left out of the store, so the tier ones appear once drawn.
+# "requires" names a feat from MAIL_PATTERN_FEATS (e.g. a fight beaten in one of
+# our other games): the design can be claimed once it is done, and is kept after.
+# Phones cannot see our other games' saves, so on Android and iOS a design with
+# a "mobile_price" is sold for that many Kitcoins instead, unless the player's
+# account already shows the feat (then it is free there too).
 # Keep the ids in step with MAIL_PATTERNS in mail-api.mjs on the website.
 const MAIL_PATTERN_PATH := "res://backgrounds/Mail/mbg_%s.jpg"
 const MAIL_PATTERNS := {
@@ -143,11 +148,25 @@ const MAIL_PATTERNS := {
 	"red": {"name": "Red", "price": 75},
 	"mintyocean": {"name": "Minty Ocean", "price": 120},
 	"strawberry": {"name": "Strawberry", "price": 120},
-	"stargrazer": {"name": "Stargrazer", "price": 120},
+	"stargrazer": {"name": "Stargrazer", "price": 0, "requires": "jelly_fight_1_3", "mobile_price": 120},
 	"bronze_guppy": {"name": "Bronze Guppy", "price": 0, "min_tier": 1},
 	"silver_bass": {"name": "Silver Bass", "price": 0, "min_tier": 2},
 	"golden_shark": {"name": "Golden Shark", "price": 0, "min_tier": 3},
 	"platinum_ray": {"name": "Platinum Ray", "price": 0, "min_tier": 4},
+}
+# Feats a design can require. Jelly Fight! keeps its save at
+# user://progress.json, which on desktop is <data dir>/Godot/app_userdata/
+# Jelly Fight!/progress.json; a fight counts as beaten once fight_score has a
+# score above 0 for its index (stage * 100 + fight, so 1-3 is "103"). Logged-in
+# players also get the fights Jelly Fight! reported to their SFS account
+# (Account.has_beaten_fight), which is how web and mobile builds unlock these.
+const JELLY_FIGHT_SAVE_DIR := "Godot/app_userdata/Jelly Fight!"
+const MAIL_PATTERN_FEATS := {
+	"jelly_fight_1_3": {"hint": "Beat Fight 1-3 in Jelly Fight!", "jelly_fight": 103},
+}
+# MAIL_PATTERN_FEATS keys -> the game id the account API knows them by.
+const FEAT_GAMES := {
+	"jelly_fight": "jelly-fight",
 }
 var owned_mail_patterns: Array = [] # bought ones only; free ones are implied
 var mail_pattern := "default" # the design the player has chosen
@@ -506,7 +525,8 @@ func owns_mail_pattern(id: String) -> bool:
 		return false
 	if id in owned_mail_patterns:
 		return true
-	return int(MAIL_PATTERNS[id].price) == 0 and mail_pattern_min_tier(id) == 0
+	return mail_pattern_price(id) == 0 and mail_pattern_min_tier(id) == 0 \
+		and mail_pattern_feat(id).is_empty()
 
 
 ## The supporter tier a design needs (0 for everyone).
@@ -514,9 +534,65 @@ func mail_pattern_min_tier(id: String) -> int:
 	return int(MAIL_PATTERNS.get(id, {}).get("min_tier", 0))
 
 
-## Whether the player's current tier lets them get a design.
+## The MAIL_PATTERN_FEATS id a design needs ("" for none).
+func mail_pattern_feat(id: String) -> String:
+	if _uses_mobile_price(id):
+		return ""
+	return str(MAIL_PATTERNS.get(id, {}).get("requires", ""))
+
+
+## What a design costs in Kitcoins on this platform.
+func mail_pattern_price(id: String) -> int:
+	var info: Dictionary = MAIL_PATTERNS.get(id, {})
+	if _uses_mobile_price(id):
+		return int(info.mobile_price)
+	return int(info.get("price", 0))
+
+
+func _uses_mobile_price(id: String) -> bool:
+	var info: Dictionary = MAIL_PATTERNS.get(id, {})
+	return info.has("mobile_price") and (OS.has_feature("android") or OS.has_feature("ios")) \
+		and not is_feat_done(str(info.get("requires", "")))
+
+
+## Shown on a design the player cannot get yet because of its feat.
+func mail_pattern_feat_hint(id: String) -> String:
+	return str(MAIL_PATTERN_FEATS.get(mail_pattern_feat(id), {}).get("hint", ""))
+
+
+## Whether the player's current tier and feats let them get a design.
 func can_get_mail_pattern(id: String) -> bool:
-	return Account.supporter_tier >= mail_pattern_min_tier(id)
+	if Account.supporter_tier < mail_pattern_min_tier(id):
+		return false
+	var feat := mail_pattern_feat(id)
+	return feat.is_empty() or is_feat_done(feat)
+
+
+func is_feat_done(feat: String) -> bool:
+	var info: Dictionary = MAIL_PATTERN_FEATS.get(feat, {})
+	if info.has("jelly_fight"):
+		var fight := int(info.jelly_fight)
+		return Account.has_beaten_fight(FEAT_GAMES.jelly_fight, fight) or jelly_fight_beaten(fight)
+	return false
+
+
+## The account API game ids of every game whose progress a design can need.
+func feat_games() -> Array:
+	return FEAT_GAMES.values()
+
+
+## Whether Jelly Fight!'s save on this computer has a score for the fight.
+func jelly_fight_beaten(fight_index: int) -> bool:
+	if OS.has_feature("web") or OS.has_feature("android") or OS.has_feature("ios"):
+		return false
+	var path := OS.get_data_dir().path_join(JELLY_FIGHT_SAVE_DIR).path_join("progress.json")
+	if not FileAccess.file_exists(path):
+		return false
+	var parsed = JSON.parse_string(FileAccess.get_file_as_string(path))
+	if typeof(parsed) != TYPE_DICTIONARY:
+		return false
+	var scores = parsed.get("fight_score", {})
+	return typeof(scores) == TYPE_DICTIONARY and int(scores.get(str(fight_index), 0)) > 0
 
 
 ## Designs whose image exists in this build.
@@ -527,7 +603,7 @@ func mail_pattern_available(id: String) -> bool:
 func buy_mail_pattern(id: String) -> bool:
 	if not id in MAIL_PATTERNS or owns_mail_pattern(id) or not can_get_mail_pattern(id):
 		return false
-	if not spend_kitcoins(int(MAIL_PATTERNS[id].price)):
+	if not spend_kitcoins(mail_pattern_price(id)):
 		return false
 	owned_mail_patterns.append(id)
 	save_game()

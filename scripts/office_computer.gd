@@ -185,6 +185,7 @@ func _show_store() -> void:
 
 	_show_screen("Online Store", tabs, true)
 	_fill_patterns()
+	_refresh_feat_patterns()
 	_refresh_food_bag()
 	_refresh_litter_mats()
 
@@ -192,6 +193,16 @@ func _show_store() -> void:
 ## ---------------------------------------------------------------------------
 ## Store: mail patterns
 ## ---------------------------------------------------------------------------
+
+## Fetches the player's progress in our other games, then redraws the designs
+## in case one just unlocked (e.g. they beat Jelly Fight! 1-3 since launch).
+func _refresh_feat_patterns() -> void:
+	if not Account.is_logged_in():
+		return
+	await Account.refresh_game_progress()
+	if is_instance_valid(_patterns_grid) and _patterns_grid.is_inside_tree():
+		_fill_patterns()
+
 
 func _fill_patterns() -> void:
 	for child in _patterns_grid.get_children():
@@ -224,15 +235,18 @@ func _pattern_card(id: String) -> Control:
 	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	card.add_child(name_label)
 
-	var price := int(info.price)
+	var price := Global.mail_pattern_price(id)
 	var button: Button
 	if Global.mail_pattern == id:
 		button = _button("In use", 16, Callable())
 		button.disabled = true
 	elif Global.owns_mail_pattern(id):
 		button = _button("Use", 16, _use_pattern.bind(id))
-	elif not Global.can_get_mail_pattern(id):
+	elif Account.supporter_tier < min_tier:
 		button = _button("For %s supporters" % Account.tier_name(min_tier), 16, Callable())
+		button.disabled = true
+	elif not Global.can_get_mail_pattern(id):
+		button = _button(Global.mail_pattern_feat_hint(id), 16, Callable())
 		button.disabled = true
 	elif price == 0:
 		button = _button("Claim - free", 16, _buy_pattern.bind(id))
@@ -244,8 +258,9 @@ func _pattern_card(id: String) -> Control:
 
 func _buy_pattern(id: String) -> void:
 	var info: Dictionary = Global.MAIL_PATTERNS[id]
-	if Global.kitcoins < int(info.price):
-		_say("You need %d more Kitcoins for %s." % [int(info.price) - Global.kitcoins, info.name], COLOR_ERROR)
+	var price := Global.mail_pattern_price(id)
+	if Global.kitcoins < price:
+		_say("You need %d more Kitcoins for %s." % [price - Global.kitcoins, info.name], COLOR_ERROR)
 		return
 	if Global.buy_mail_pattern(id):
 		Global.set_mail_pattern(id)

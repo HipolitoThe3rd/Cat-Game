@@ -39,6 +39,10 @@ var supporter_tier: int = Tier.NONE
 var in_discord_server := false
 # Supporter perks come from Discord roles, so they need a linked Discord login.
 var has_discord := true
+# Fights beaten in our other games, as their games report them to the account
+# ({"jelly-fight": [103, ...]}). Decided by the website like the tier, and
+# kept in ACCOUNT_FILE so unlocks still show offline.
+var game_progress := {}
 
 # Login in progress: show login_code in the game, then send the player to
 # login_url (on login_provider's site: "google" or "discord"). login_error
@@ -263,6 +267,7 @@ func _finish_login(data: Dictionary) -> void:
 
 	_busy_login = false
 	changed.emit()
+	refresh_game_progress()
 
 
 ## On launch while logged in: whichever of the local and cloud save is newer wins.
@@ -295,6 +300,34 @@ func _startup_sync() -> void:
 	if not _mail_linked:
 		_link_mail(MailClient.credentials())
 	refresh_supporter() # a lapsed or new backer is noticed on the next launch
+	refresh_game_progress()
+
+
+## Whether the account shows the fight beaten in another of our games
+## (game is its account API id, e.g. "jelly-fight").
+func has_beaten_fight(game: String, fight_index: int) -> bool:
+	return is_logged_in() and fight_index in game_progress.get(game, [])
+
+
+## Asks the website which fights the player has beaten in our other games.
+## Emits changed if anything new turned up.
+func refresh_game_progress() -> void:
+	if not is_logged_in():
+		return
+	var grew := false
+	for game in Global.feat_games():
+		var res := await _request(HTTPClient.METHOD_GET, "progress?game=%s" % str(game).uri_encode())
+		if not res.ok or not is_logged_in():
+			continue
+		var fights: Array = []
+		for fight in res.data.get("fights", []):
+			fights.append(int(fight))
+		if fights.size() > game_progress.get(game, []).size():
+			grew = true
+		game_progress[game] = fights
+	if grew:
+		_save()
+		changed.emit()
 
 
 func _upload() -> void:
@@ -397,6 +430,7 @@ func _drop_account() -> void:
 	supporter_tier = Tier.NONE
 	in_discord_server = false
 	has_discord = true
+	game_progress = {}
 	_revision = 0
 	_dirty = false
 	_mail_linked = false
@@ -495,6 +529,8 @@ func _load() -> void:
 	in_discord_server = bool(cfg.get_value("account", "in_discord_server", false))
 	# Saves from before Google logins were all Discord accounts.
 	has_discord = bool(cfg.get_value("account", "has_discord", true))
+	var progress = cfg.get_value("account", "game_progress", {})
+	game_progress = progress if progress is Dictionary else {}
 	_revision = int(cfg.get_value("sync", "revision", 0))
 	_dirty = bool(cfg.get_value("sync", "dirty", false))
 	_mail_linked = bool(cfg.get_value("sync", "mail_linked", false))
@@ -515,6 +551,7 @@ func _save() -> void:
 	cfg.set_value("account", "supporter_tier", supporter_tier)
 	cfg.set_value("account", "in_discord_server", in_discord_server)
 	cfg.set_value("account", "has_discord", has_discord)
+	cfg.set_value("account", "game_progress", game_progress)
 	cfg.set_value("sync", "revision", _revision)
 	cfg.set_value("sync", "dirty", _dirty)
 	cfg.set_value("sync", "mail_linked", _mail_linked)
