@@ -1,4 +1,4 @@
-[gd_scene load_steps=44 format=3 uid="uid://cax4rbxu3xl4m"]
+[gd_scene load_steps=50 format=3 uid="uid://cax4rbxu3xl4m"]
 
 [ext_resource type="Script" uid="uid://c2dqaqa8syi1h" path="res://scripts/hub.gd" id="1_4oyfp"]
 [ext_resource type="Texture2D" uid="uid://dlbmmwgfog3m" path="res://sprites/skins/Crispy/crispy.png" id="1_qssp3"]
@@ -15,6 +15,7 @@
 [ext_resource type="Texture2D" uid="uid://c252t8ci8e7vt" path="res://sprites/office/office_icon.png" id="10_7boss"]
 [ext_resource type="Texture2D" uid="uid://brsvrtxbbyqnf" path="res://sprites/litter_room/stink_0.png" id="11_jjmck"]
 [ext_resource type="Texture2D" uid="uid://dccd74fwr3o6a" path="res://sprites/mood_and_room_icons/settings.png" id="11_njkjy"]
+[ext_resource type="Texture2D" uid="uid://4qx3agqkqrht" path="res://sprites/mood_and_room_icons/build_mode.png" id="11_svbvo"]
 [ext_resource type="Texture2D" uid="uid://c3ybbv0khnqaj" path="res://sprites/mood_and_room_icons/hunger.png" id="12_s6eg2"]
 [ext_resource type="Texture2D" uid="uid://wdc52mf2vml1" path="res://sprites/mood_and_room_icons/energy.png" id="13_5ox4q"]
 [ext_resource type="AudioStream" uid="uid://dbtdyief021cq" path="res://sfx/purr.mp3" id="13_7t3s2"]
@@ -31,6 +32,8 @@
 [ext_resource type="Texture2D" uid="uid://coct5sw1q7p2" path="res://sprites/litter_room/stink_1.png" id="20_7boss"]
 [ext_resource type="Texture2D" uid="uid://cj2lh7821mu7m" path="res://sprites/litter_room/stink_2.png" id="21_njkjy"]
 [ext_resource type="Texture2D" uid="uid://dwh8nw4uq38iy" path="res://sprites/litter_room/stink_3.png" id="22_m0pb7"]
+[ext_resource type="Texture2D" uid="uid://cu8g7lmrkwhef" path="res://sprites/skins/Crispy/crispy_cat-wash_0.png" id="27_ad1he"]
+[ext_resource type="Texture2D" uid="uid://legmv6eane1y" path="res://sprites/skins/Crispy/crispy_cat-wash_1_body.png" id="28_svbvo"]
 [ext_resource type="Texture2D" uid="uid://ckiatqntb8oem" path="res://sprites/mood_and_room_icons/mood_happy.png" id="31_gpsrd"]
 [ext_resource type="Texture2D" uid="uid://k7fauanwvng" path="res://sprites/mood_and_room_icons/mood_neutral.png" id="31_m0pb7"]
 [ext_resource type="Texture2D" uid="uid://b5fj4o7gpghcv" path="res://sprites/mood_and_room_icons/mood_sad.png" id="33_i5mx8"]
@@ -179,14 +182,50 @@ tracks/0/keys = {
 "values": [ExtResource("7_441x5"), ExtResource("1_qssp3"), ExtResource("8_2hkft"), ExtResource("1_qssp3")]
 }
 
+[sub_resource type="Animation" id="Animation_gpsrd"]
+resource_name = "walk_into_cat_wash"
+
+[sub_resource type="Animation" id="Animation_pq2aq"]
+resource_name = "brush_0"
+tracks/0/type = "value"
+tracks/0/imported = false
+tracks/0/enabled = true
+tracks/0/path = NodePath("Sprite2D:texture")
+tracks/0/interp = 1
+tracks/0/loop_wrap = true
+tracks/0/keys = {
+"times": PackedFloat32Array(0),
+"transitions": PackedFloat32Array(1),
+"update": 1,
+"values": [ExtResource("27_ad1he")]
+}
+
+[sub_resource type="Animation" id="Animation_o6dpi"]
+resource_name = "brush_1"
+tracks/0/type = "value"
+tracks/0/imported = false
+tracks/0/enabled = true
+tracks/0/path = NodePath("Sprite2D:texture")
+tracks/0/interp = 1
+tracks/0/loop_wrap = true
+tracks/0/keys = {
+"times": PackedFloat32Array(0),
+"transitions": PackedFloat32Array(1),
+"update": 1,
+"values": [ExtResource("28_svbvo")]
+}
+
 [sub_resource type="AnimationLibrary" id="AnimationLibrary_s6eg2"]
 _data = {
 &"RESET": SubResource("Animation_lcd1r"),
+&"brush_0": SubResource("Animation_pq2aq"),
+&"brush_1": SubResource("Animation_o6dpi"),
 &"hungry": SubResource("Animation_trb2f"),
 &"pet": SubResource("Animation_7t3s2"),
 &"stinky": SubResource("Animation_8rcoo"),
 &"tired": SubResource("Animation_jjmck"),
-&"walk": SubResource("Animation_4oyfp")
+&"walk": SubResource("Animation_4oyfp"),
+&"walk_into_cat_wash": SubResource("Animation_gpsrd")
 }
 
 [sub_resource type="RectangleShape2D" id="RectangleShape2D_hlsmc"]
@@ -312,9 +351,9 @@ texture = ExtResource("2_2hkft")
 [node name="Doors" type="Node2D" parent="HallwayLeft1"]
 
 [node name="DoorOffice" type="TextureButton" parent="HallwayLeft1/Doors"]
-offset_left = 270.0
+offset_left = 230.0
 offset_top = 236.0
-offset_right = 415.0
+offset_right = 375.0
 offset_bottom = 492.0
 texture_normal = ExtResource("9_2hkft")
 texture_hover = ExtResource("4_lcd1r")
@@ -329,10 +368,28 @@ offset_bottom = 238.0
 scale = Vector2(0.2, 0.2)
 texture = ExtResource("10_7boss")
 
+[node name="DoorWorkshop" type="TextureButton" parent="HallwayLeft1/Doors"]
+offset_left = 520.0
+offset_top = 238.0
+offset_right = 665.0
+offset_bottom = 494.0
+texture_normal = ExtResource("9_2hkft")
+texture_hover = ExtResource("4_lcd1r")
+
+[node name="TextureRect" type="TextureRect" parent="HallwayLeft1/Doors/DoorWorkshop"]
+modulate = Color(0.6039216, 0.56078434, 0.5137255, 1)
+layout_mode = 0
+offset_left = 42.0
+offset_top = 42.0
+offset_right = 365.0
+offset_bottom = 238.0
+scale = Vector2(0.2, 0.2)
+texture = ExtResource("11_svbvo")
+
 [node name="DoorOptions" type="TextureButton" parent="HallwayLeft1/Doors"]
-offset_left = 726.0
+offset_left = 806.0
 offset_top = 240.0
-offset_right = 871.0
+offset_right = 951.0
 offset_bottom = 496.0
 texture_normal = ExtResource("9_2hkft")
 texture_hover = ExtResource("4_lcd1r")
@@ -606,6 +663,7 @@ scale = Vector2(0.85, 0.85)
 [connection signal="pressed" from="HallwayStart/Doors/Door4" to="." method="_on_door_4_pressed"]
 [connection signal="pressed" from="HallwayStart/Doors/Door5" to="." method="_on_door_5_pressed"]
 [connection signal="pressed" from="HallwayLeft1/Doors/DoorOffice" to="." method="_on_door_office_pressed"]
+[connection signal="pressed" from="HallwayLeft1/Doors/DoorWorkshop" to="." method="_on_door_office_pressed"]
 [connection signal="pressed" from="HallwayLeft1/Doors/DoorOptions" to="." method="_on_door_options_pressed"]
 [connection signal="input_event" from="Cat" to="." method="_on_cat_input_event"]
 [connection signal="mouse_entered" from="Cat" to="." method="_on_cat_mouse_entered"]

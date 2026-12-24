@@ -1,0 +1,18 @@
+[gd_scene load_steps=3 format=3 uid="uid://q3mluq4dnllv"]
+
+[ext_resource type="Texture2D" uid="uid://bk4281n21gafy" path="res://sprites/build_mode/clipboard.png" id="1_ewjmv"]
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_h684f"]
+size = Vector2(846, 313)
+
+[node name="BuildModeClipboard" type="Node2D"]
+
+[node name="Clipboard" type="Sprite2D" parent="."]
+position = Vector2(560, 324)
+texture = ExtResource("1_ewjmv")
+
+[node name="Area2D" type="Area2D" parent="."]
+
+[node name="SquareArea" type="CollisionShape2D" parent="Area2D"]
+position = Vector2(555, 399.5)
+shape = SubResource("RectangleShape2D_h684f")

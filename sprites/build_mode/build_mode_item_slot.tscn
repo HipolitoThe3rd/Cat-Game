@@ -1,0 +1,16 @@
+[gd_scene load_steps=3 format=3 uid="uid://bbssm0beedg5w"]
+
+[ext_resource type="Texture2D" uid="uid://bsblprmtnyvva" path="res://sprites/build_mode/build_mode_item-slot.png" id="1_2cgq3"]
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_h2lvb"]
+
+[node name="BuildModeItemSlot" type="Node2D"]
+
+[node name="Sprite2D" type="Sprite2D" parent="."]
+texture = ExtResource("1_2cgq3")
+
+[node name="Area2D" type="Area2D" parent="."]
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="Area2D"]
+scale = Vector2(8.04, 8.04)
+shape = SubResource("RectangleShape2D_h2lvb")
