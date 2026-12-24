@@ -1,4 +1,4 @@
-[gd_scene load_steps=11 format=3 uid="uid://c1b5yybabi1bx"]
+[gd_scene load_steps=12 format=3 uid="uid://c1b5yybabi1bx"]
 
 [ext_resource type="Texture2D" uid="uid://s60lywu26gy" path="res://sprites/hub_props/Cat Wash/cat_wash.png" id="1_2e8yy"]
 [ext_resource type="Script" uid="uid://buj40vek8s6sf" path="res://scripts/cat_wash.gd" id="1_tqlgo"]
@@ -48,6 +48,9 @@ _data = {
 &"wash": SubResource("Animation_0fagj")
 }
 
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_dy53v"]
+size = Vector2(935.0001, 204.99994)
+
 [node name="CatWash" type="Node2D"]
 scale = Vector2(0.2, 0.2)
 script = ExtResource("1_tqlgo")
@@ -72,3 +75,10 @@ libraries = {
 &"": SubResource("AnimationLibrary_7umfq")
 }
 autoplay = "idle"
+
+[node name="Area2D" type="Area2D" parent="."]
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="Area2D"]
+position = Vector2(0, 332.49985)
+scale = Vector2(0.99999964, 0.99999964)
+shape = SubResource("RectangleShape2D_dy53v")

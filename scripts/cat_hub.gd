@@ -5,7 +5,17 @@ extends CharacterBody2D
 const SPEED = 30.0
 const JUMP_VELOCITY = -400.0
 
+## He is done in the Cat Wash and has stepped out of it.
+signal wash_finished
+
+# Cat Wash: he walks over, steps in, gets brushed until he is clean, and leaves.
+enum Wash { NONE, WALK_OVER, STEP_IN, BRUSH, LEAVE }
+const WASH_WALK_SPEED := 140.0
+const FLOOR_Y := 474.0 # his height when standing on the hub's floor
+const WASH_ROUND_BRUSH_AT := 50.0 # cleanliness at which brush_0 becomes brush_1
+
 @onready var sprite = $Sprite2D
+@onready var wash_tail: Sprite2D = $WashTail
 @onready var anim_play = $AnimationPlayer
 @onready var sfx_meow1 = $SFX/Meow1
 @onready var sfx_meow2 = $SFX/Meow2
@@ -30,6 +40,18 @@ var is_autonomous = true
 
 # Misc vars
 var being_petted = false # whether the player is petting the cat
+var frozen := false # Build Mode is open
+var pettable := true # false while there is a puddle in the section; set by hub.gd
+var _mouse_over := false
+
+var _wash := Wash.NONE
+var _wash_prop: CatWash
+var _wash_spot := Vector2.ZERO # center of the Cat Wash; x is along the hallway
+var _wash_exit_x := 0.0
+var _normal_sprite_scale := Vector2.ONE
+## Where he is along the whole hallway while washing; hub.gd turns it into his
+## place on screen, since he doesn't follow the player then.
+var hall_x := 0.0
 
 func _ready() -> void:
 	Input.set_custom_mouse_cursor(null)
@@ -37,6 +59,12 @@ func _ready() -> void:
 
 
 func _physics_process(delta: float) -> void:
+	if frozen:
+		return
+	if is_washing():
+		_process_wash(delta)
+		return
+
 	# Add the gravity.
 	if not is_on_floor():
 		velocity += get_gravity() * delta
@@ -51,7 +79,11 @@ func _physics_process(delta: float) -> void:
 		Global.bladder = max(0, Global.bladder - 2)
 
 	# Update autonomous behavior
-	if is_autonomous and is_on_floor():
+	if _is_put_off():
+		update_timers(delta)
+		if anim_play.current_animation != "stinky":
+			anim_play.play("stinky")
+	elif is_autonomous and is_on_floor():
 		update_autonomous_behavior(delta)
 		update_timers(delta)
 		update_stat_animations(delta)
@@ -123,7 +155,8 @@ func update_timers(delta: float) -> void:
 	if stat_decay_timer <= 0:
 		# Stats decay gradually
 		Global.hunger = max(0, Global.hunger - 0.3)  # Cat gets hungrier
-		Global.cleanliness = max(0, Global.cleanliness - 0.2)  # Cat gets dirtier
+		if _wash != Wash.BRUSH:
+			Global.cleanliness = max(0, Global.cleanliness - 0.2)  # Cat gets dirtier
 		Global.energy = max(0, Global.energy - 0.1)  # Slow energy loss
 		Global.entertainment = max(0, Global.entertainment - 0.15)  # Boredom increases
 		Global.bladder = max(0, Global.bladder - 0.2)  # Bladder slowly drains over time
@@ -183,17 +216,152 @@ func bathe_cat() -> void:
 	Global.affection = max(0, Global.affection - 10)  # Cats don't like baths!
 	Global.energy = max(0, Global.energy - 15)
 
-## SIGNALS
-func _on_mouse_entered() -> void:
+
+## Stops him (and his needs) in place while Build Mode is open.
+func set_frozen(value: bool) -> void:
+	frozen = value
+	modulate.a = 0.35 if frozen else 1.0 # so items behind him can be seen
+	if frozen:
+		_stop_petting()
+		anim_play.pause()
+	else:
+		anim_play.play()
+
+
+## Petting is off until every puddle in the section has been wiped up.
+func set_pettable(value: bool) -> void:
+	if value == pettable:
+		return
+	pettable = value
+	if not pettable:
+		_stop_petting()
+	elif _mouse_over:
+		_start_petting()
+
+
+## The pointer is over him but there is a puddle around: he just looks stinky.
+func _is_put_off() -> bool:
+	return _mouse_over and not pettable and is_on_floor()
+
+
+func _start_petting() -> void:
+	if frozen or is_washing() or not pettable:
+		return
 	being_petted = true
 	sfx_purr.play()
 	anim_play.play("pet")
 
 
+func _stop_petting() -> void:
+	if being_petted:
+		being_petted = false
+		sfx_purr.stop()
+		anim_play.play("RESET")
+
+
+## ---------------------------------------------------------------------------
+## Cat Wash
+## ---------------------------------------------------------------------------
+
+func is_washing() -> bool:
+	return _wash != Wash.NONE
+
+
+## Sends him from hall_x to the Cat Wash at spot, and to exit_x afterwards. With
+## resume he is already in it, e.g. after the player was in another room.
+func start_washing(prop: CatWash, from_x: float, spot: Vector2, exit_x: float, resume: bool) -> void:
+	_stop_petting()
+	_wash_prop = prop
+	_wash_spot = spot
+	_wash_exit_x = exit_x
+	_normal_sprite_scale = sprite.scale
+	velocity = Vector2.ZERO
+	$S2DStink.visible = false
+	hall_x = from_x
+	if resume:
+		hall_x = spot.x
+		position.y = spot.y
+		_match_wash_art()
+		_start_brushing()
+	else:
+		_wash = Wash.WALK_OVER
+		_walk_towards(spot.x)
+
+
+func _process_wash(delta: float) -> void:
+	update_timers(delta)
+	match _wash:
+		Wash.WALK_OVER:
+			position.y = move_toward(position.y, FLOOR_Y, WASH_WALK_SPEED * 3.0 * delta)
+			hall_x = move_toward(hall_x, _wash_spot.x, WASH_WALK_SPEED * delta)
+			if hall_x == _wash_spot.x:
+				_wash = Wash.STEP_IN
+				_match_wash_art()
+				anim_play.play("walk_into_cat_wash") # then _start_brushing()
+		Wash.STEP_IN:
+			position.y = move_toward(position.y, _wash_spot.y, WASH_WALK_SPEED * delta)
+		Wash.BRUSH:
+			position.y = _wash_spot.y
+			Global.cleanliness = minf(100.0, Global.cleanliness + Global.CAT_WASH_PER_SECOND * delta)
+			_update_brush_anim()
+			if Global.cleanliness >= 100.0:
+				_leave_wash()
+		Wash.LEAVE:
+			position.y = move_toward(position.y, FLOOR_Y, WASH_WALK_SPEED * delta)
+			hall_x = move_toward(hall_x, _wash_exit_x, WASH_WALK_SPEED * delta)
+			if hall_x == _wash_exit_x:
+				position.y = FLOOR_Y
+				_wash = Wash.NONE
+				current_direction = 0
+				anim_play.play("RESET")
+				wash_finished.emit()
+
+
+func _walk_towards(x: float) -> void:
+	sprite.flip_h = x > hall_x # drawn facing left
+	anim_play.play("walk")
+
+
+## His Cat Wash sprites are drawn to line up with the Cat Wash itself, so they
+## are shown at its scale.
+func _match_wash_art() -> void:
+	sprite.flip_h = false
+	sprite.scale = _wash_prop.scale / scale
+	wash_tail.scale = sprite.scale
+
+
+func _start_brushing() -> void:
+	_wash = Wash.BRUSH
+	_wash_prop.start_washing()
+	_update_brush_anim()
+
+
+## Prickly brushes until he is half clean, soft ones after that.
+func _update_brush_anim() -> void:
+	var wanted := "brush_0" if Global.cleanliness < WASH_ROUND_BRUSH_AT else "brush_1"
+	if anim_play.assigned_animation != wanted:
+		anim_play.play(wanted)
+	wash_tail.visible = wanted == "brush_1" # brush_1's sprite is only his body
+
+
+func _leave_wash() -> void:
+	_wash = Wash.LEAVE
+	_wash_prop.stop_washing()
+	wash_tail.visible = false
+	sprite.scale = _normal_sprite_scale
+	sfx_meow_happy.play()
+	_walk_towards(_wash_exit_x)
+
+
+## SIGNALS
+func _on_mouse_entered() -> void:
+	_mouse_over = true
+	_start_petting()
+
+
 func _on_mouse_exited() -> void:
-	being_petted = false
-	sfx_purr.stop()
-	anim_play.play("RESET")
+	_mouse_over = false
+	_stop_petting()
 
 
 func _on_animation_player_animation_finished(anim_name: StringName) -> void:
@@ -201,10 +369,11 @@ func _on_animation_player_animation_finished(anim_name: StringName) -> void:
 		"hungry":
 			anim_play.play("RESET")
 		"stinky":
-			anim_play.play("RESET")
+			anim_play.play("stinky" if _is_put_off() else "RESET")
 		"tired":
 			anim_play.play("RESET")
 		"walk_into_cat_wash":
-			anim_play.play("brush_0")
+			if _wash == Wash.STEP_IN:
+				_start_brushing()
 		_:
 			pass

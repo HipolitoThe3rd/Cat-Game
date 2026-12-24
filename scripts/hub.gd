@@ -32,10 +32,8 @@ const SLIDE_TIME := 0.35
 const SWIPE_COMMIT := 0.25 # fraction of the screen a swipe must cover to switch
 const SWIPE_FLICK_SPEED := 900.0 # px/s; a quick flick switches even if short
 
+const CAT_WASH_EXIT := 170.0 # px from the Cat Wash that he walks to when done
 const PUDDLE_SCENE := preload("res://scenes/prefabs/pee_puddle.tscn")
-const LITTER_MAT_SCENE := preload("res://scenes/prefabs/litter_mat.tscn")
-const LITTER_MAT_SECTION := "HallwayStart"
-const LITTER_MAT_POS := Vector2(930, 585) # section-local, on the floor
 
 var _home_x := {} # section name -> its x while HallwayStart is on screen
 var _section_width := 1152.0
@@ -57,6 +55,8 @@ var _cat_parked := false # true while he is off in another section
 var _cat_parked_x := 0.0 # his x within his section while parked
 var _over_cat := false # the pointer is over Crispy
 var _hovered_puddles := {} # PeePuddle -> true while the pointer is over it
+var _decor: HubDecor # the doors and other placed items
+var _build: BuildMode # set while Build Mode is open
 
 ## DEFAULT FUNCTIONS
 func _ready() -> void:
@@ -67,7 +67,11 @@ func _ready() -> void:
 		Input.set_custom_mouse_cursor(Global.cursor_default)
 
 	_setup_hallway()
+	_decor = HubDecor.new()
+	add_child(_decor)
+	_decor.setup(self, OPEN_SECTIONS, _section_width)
 	_setup_accidents()
+	_cat.wash_finished.connect(_on_cat_wash_finished)
 
 	# When Crispy is in a good mood he brings new mail (a paycheck, say) to you
 	# himself. Otherwise it waits in the office mailbox. Checked before the
@@ -87,13 +91,17 @@ func  _process(delta: float) -> void:
 	#print("Cat's mood: ", Global.mood)
 	_update_edge_hover()
 	for puddle in get_tree().get_nodes_in_group("pee_puddles"):
-		puddle.wipeable = not _popup_open()
+		puddle.wipeable = not _popup_open() and _build == null
+	_update_pettable()
 	# Mail that arrived while Crispy was grumpy: he fetches it once he cheers up.
 	_delivery_check -= delta
 	if _delivery_check <= 0.0:
 		_delivery_check = 1.0
-		if Global.crispy_has_mail_to_deliver() and not _popup_open():
+		if Global.crispy_has_mail_to_deliver() and not _popup_open() and _build == null:
 			_go_to_inbox()
+	_check_cat_wash()
+	if _cat.is_washing():
+		_place_cat()
 	pb_moodbar.value = Global.mood
 	if pb_moodbar.value < 25:
 		pb_moodbar.modulate = Color(0, 0, 1) # blue for low values
@@ -168,9 +176,11 @@ func _apply_cursor() -> void:
 		return
 	var web: bool = Global.web_version
 	if not _hovered_puddles.is_empty():
-		var wipe: Texture2D = Global.smcursor_wipe if web else Global.cursor_wipe
+		# Small while wiping, so the puddle can be seen fading behind the cloth.
+		var small: bool = web or _wiping_puddle()
+		var wipe: Texture2D = Global.smcursor_wipe if small else Global.cursor_wipe
 		Input.set_custom_mouse_cursor(wipe, Input.CURSOR_ARROW, wipe.get_size() / 2.0)
-	elif _over_cat:
+	elif _over_cat and _cat.pettable and not _cat.is_washing():
 		if Global.mood >= 95:
 			Input.set_custom_mouse_cursor(Global.smcursor_secret if web else Global.cursor_secret)
 		else:
@@ -180,10 +190,12 @@ func _apply_cursor() -> void:
 
 func _on_cat_input_event(_viewport: Node, event: InputEvent, _shape_idx: int) -> void:
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		if Global.mood >= 95:
+		if Global.mood >= 95 and _cat.pettable and not _cat.is_washing():
 			get_tree().change_scene_to_file(room_secret)
 
 func _on_mail_received(_letter: Dictionary) -> void:
+	if _build != null:
+		return # _process() has him bring it once Build Mode is closed
 	if Global.crispy_has_mail_to_deliver():
 		_go_to_inbox.call_deferred()
 
@@ -209,23 +221,137 @@ func _on_door_office_pressed() -> void:
 	get_tree().change_scene_to_file(room_office)
 
 func _on_door_workshop_pressed() -> void:
-	pass # Replace with function body.
+	_open_build_mode()
 
 func _on_door_options_pressed() -> void:
 	get_tree().change_scene_to_file(room_options)
 
 
 ## ---------------------------------------------------------------------------
-## Accidents: puddles to wipe up, and the litter mat
+## Build Mode
+## ---------------------------------------------------------------------------
+
+## Time stands still for Crispy while the hallway is being rearranged.
+func _open_build_mode() -> void:
+	if _build != null:
+		return
+	_build = BuildMode.new().setup(self, _decor)
+	_build.closed.connect(_close_build_mode)
+	$Control.visible = false # the clipboard hangs over the stats
+	_cat.set_frozen(true)
+	_over_cat = false
+	_apply_cursor()
+	add_child(_build)
+
+
+func _close_build_mode() -> void:
+	_build.queue_free()
+	_build = null
+	$Control.visible = true
+	_cat.set_frozen(false)
+
+
+# What build_mode.gd needs to know about the sections.
+func current_section() -> String:
+	return _current
+
+
+func edge_at(pos: Vector2) -> int:
+	return _edge_at(pos)
+
+
+func go_side(side: int) -> void:
+	_go_side(side)
+
+
+## ---------------------------------------------------------------------------
+## Cat Wash
+## ---------------------------------------------------------------------------
+
+## Sends Crispy to the Cat Wash once he is as dirty as can be, wherever in the
+## hallway it is. If the hub was left while he was in it, he carries on.
+func _check_cat_wash() -> void:
+	if _cat.is_washing() or _build != null:
+		return
+	if Global.cat_washing and Global.cleanliness >= 100:
+		Global.cat_washing = false # got a shower in the meantime
+	if Global.cleanliness > 0 and not Global.cat_washing:
+		return
+	var wash := _decor.cat_wash()
+	if wash.is_empty():
+		return
+
+	# While he washes he goes by his place along the whole hallway, whatever
+	# section is on screen (see _place_cat()).
+	var local_x := _cat_parked_x if _cat_parked else _cat.position.x
+	var hall_x: float = _home_x[_cat_section] + local_x
+	_cat_parked = false
+	_cat.process_mode = Node.PROCESS_MODE_INHERIT
+	_cat_follows = false
+	_cat_section = wash.section
+	Global.hub_cat_section = _cat_section
+	var resume: bool = Global.cat_washing
+	Global.cat_washing = true
+	var wash_x: float = _home_x[wash.section] + wash.x
+	# He steps out towards the side with more room.
+	var exit_x: float = wash_x + (CAT_WASH_EXIT if wash.x < _section_width / 2.0 else -CAT_WASH_EXIT)
+	_cat.start_washing(wash.prop, hall_x, Vector2(wash_x, wash.y), exit_x, resume)
+	_place_cat()
+	_apply_cursor()
+
+
+## Back to normal, in the section the Cat Wash is in.
+func _on_cat_wash_finished() -> void:
+	Global.cat_washing = false
+	_cat.position.x = _cat.hall_x - _home_x[_cat_section]
+	_place_cat()
+
+
+## ---------------------------------------------------------------------------
+## Accidents: puddles to wipe up, unless a litter mat has been placed
 ## ---------------------------------------------------------------------------
 
 func _setup_accidents() -> void:
-	var mat: LitterMat = LITTER_MAT_SCENE.instantiate()
-	mat.position = LITTER_MAT_POS
-	get_node(LITTER_MAT_SECTION).add_child(mat)
+	for child in get_children():
+		if child is PeePuddle: # placed by hand in hub.tscn, e.g. for testing
+			_move_into_section(child)
+			_connect_puddle(child)
 	for puddle in Global.pee_puddles:
 		_spawn_puddle(puddle)
 	Global.accident_happened.connect(_on_accident_happened)
+	_update_pettable()
+
+
+## Hands a puddle lying loose in the hub to the section it was placed over, so it
+## stays there like the others when the hallway slides.
+func _move_into_section(puddle: PeePuddle) -> void:
+	var section: String = Global.HUB_SECTION
+	for s in SECTIONS:
+		if puddle.position.x >= _home_x[s] and puddle.position.x < _home_x[s] + _section_width:
+			section = s
+	var node: Control = get_node(section)
+	var spot := puddle.position - Vector2(_home_x[section], node.position.y)
+	puddle.reparent(node, false)
+	puddle.position = spot
+
+
+## Crispy can't be petted while there is a puddle in the section on screen.
+func _update_pettable() -> void:
+	if _build != null:
+		return
+	var clean := not _puddle_on_screen()
+	if clean != _cat.pettable:
+		_cat.set_pettable(clean)
+		_apply_cursor()
+
+
+func _puddle_on_screen() -> bool:
+	for puddle in get_tree().get_nodes_in_group("pee_puddles"):
+		if puddle.wiped_up or puddle.is_queued_for_deletion():
+			continue
+		if puddle.get_parent().name == _current:
+			return true
+	return false
 
 
 ## Puddles live in the section they were made in, so they slide with it.
@@ -234,12 +360,17 @@ func _spawn_puddle(data: Dictionary) -> void:
 	if not section in SECTIONS:
 		section = Global.HUB_SECTION
 	var puddle: PeePuddle = PUDDLE_SCENE.instantiate().setup(data)
-	puddle.add_to_group("pee_puddles")
-	puddle.hover_changed.connect(_on_puddle_hover_changed)
+	_connect_puddle(puddle)
 	get_node(section).add_child(puddle)
 
 
-func _on_accident_happened(puddle: Dictionary) -> void:
+func _connect_puddle(puddle: PeePuddle) -> void:
+	puddle.add_to_group("pee_puddles")
+	puddle.hover_changed.connect(_on_puddle_hover_changed)
+	puddle.wiping_changed.connect(_apply_cursor)
+
+
+func _on_accident_happened(puddle: Dictionary, _mat_id: int) -> void:
 	if not puddle.is_empty():
 		_spawn_puddle(puddle)
 
@@ -250,6 +381,11 @@ func _on_puddle_hover_changed(puddle: PeePuddle, is_hovered: bool) -> void:
 	else:
 		_hovered_puddles.erase(puddle)
 	_apply_cursor()
+
+
+## A wipe keeps the cloth cursor even if the stroke reaches a swipe edge.
+func _wiping_puddle() -> bool:
+	return _hovered_puddles.keys().any(func(puddle): return puddle.wiping)
 
 
 ## Where Crispy is standing, for cat_hub.gd to put a puddle under him.
@@ -288,6 +424,10 @@ func _set_scroll(value: float) -> void:
 ## he stays behind he is frozen and slides away with his section, and comes back
 ## with it.
 func _place_cat() -> void:
+	if _cat.is_washing():
+		_cat.position.x = _cat.hall_x - _scroll
+		_cat.visible = true
+		return
 	var offset: float = 0.0 if _cat_follows else float(_home_x[_cat_section]) - _scroll
 	if is_zero_approx(offset) or absf(offset) < 0.5:
 		if _cat_parked:
@@ -304,8 +444,12 @@ func _place_cat() -> void:
 	_cat.visible = absf(offset) < _section_width
 
 
-## Called as a move between sections starts: a grumpy Crispy stays put.
+## Called as a move between sections starts: a grumpy Crispy stays put, and so
+## does one in the Cat Wash.
 func _decide_cat_follows() -> void:
+	if _cat.is_washing():
+		_cat_follows = false
+		return
 	_cat_follows = Global.mood > Global.CAT_FOLLOW_MAX_GRUMPY_MOOD
 	if _cat_follows:
 		# Catches up if he was left behind earlier.
@@ -387,6 +531,8 @@ func _keys_free() -> bool:
 
 
 func _popup_open() -> bool:
+	if _build != null and _build.covers_screen():
+		return true
 	for child in get_children():
 		if child is WelcomeBack:
 			return true
@@ -433,7 +579,7 @@ func _update_edge_hover() -> void:
 	if _swipe_index >= 0:
 		return
 	var side := 0
-	if not _sliding() and not _popup_open():
+	if not _sliding() and not _popup_open() and not _wiping_puddle():
 		var mouse := get_viewport().get_mouse_position()
 		if get_viewport().get_visible_rect().has_point(mouse):
 			side = _edge_at(mouse)

@@ -11,6 +11,8 @@ const COLOR_OK := Color(0.4, 0.85, 0.4)
 const COLOR_HINT := Color(0.7, 0.7, 0.7)
 const FOOD_BAG_ICON := "res://sprites/mood_and_room_icons/food_bag.png"
 const LITTER_MAT_ICON := "res://sprites/mood_and_room_icons/litter_bag.png"
+const CAT_WASH_ICON := "res://sprites/hub_props/Cat Wash/cat_wash.png"
+const BUILD_HINT := "Place it in the hallway from the Workshop door."
 
 var _panel: PanelContainer
 var _title: Label
@@ -20,8 +22,9 @@ var _content: MarginContainer # holds whichever screen is showing
 var _status: Label
 var _patterns_grid: GridContainer
 var _food_status: Label
-var _food_button: Button
 var _mat_status: Label
+var _wash_status: Label
+var _wash_button: Button
 
 
 func _init() -> void:
@@ -108,6 +111,7 @@ func _process(_delta: float) -> void:
 	_wallet.text = "%d Kitcoins" % Global.kitcoins
 	_refresh_food_bag()
 	_refresh_litter_mats()
+	_refresh_cat_wash()
 
 
 ## ---------------------------------------------------------------------------
@@ -128,7 +132,7 @@ func _show_home() -> void:
 	apps.alignment = BoxContainer.ALIGNMENT_CENTER
 	apps.add_theme_constant_override("separation", 48)
 	apps.add_child(_app_button("Account", "Log in to save your progress\nand get your friend code", _show_account))
-	apps.add_child(_app_button("Online Store", "Letter designs and\nsupplies for Crispy", _show_store))
+	apps.add_child(_app_button("Online Store", "Letter designs, supplies\nand furniture for Crispy", _show_store))
 	_show_screen("Desktop", apps, false)
 
 
@@ -183,11 +187,22 @@ func _show_store() -> void:
 	supplies.add_child(list)
 	tabs.add_child(supplies)
 
+	var furniture := ScrollContainer.new()
+	furniture.name = "Furniture"
+	furniture.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	var pieces := VBoxContainer.new()
+	pieces.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	pieces.add_theme_constant_override("separation", 16)
+	pieces.add_child(_cat_wash_card())
+	furniture.add_child(pieces)
+	tabs.add_child(furniture)
+
 	_show_screen("Online Store", tabs, true)
 	_fill_patterns()
 	_refresh_feat_patterns()
 	_refresh_food_bag()
 	_refresh_litter_mats()
+	_refresh_cat_wash()
 
 
 ## ---------------------------------------------------------------------------
@@ -275,10 +290,10 @@ func _use_pattern(id: String) -> void:
 
 
 ## ---------------------------------------------------------------------------
-## Store: supplies
+## Store: supplies and furniture
 ## ---------------------------------------------------------------------------
 
-## One row of the Supplies tab: icon, name, description, a status line (which
+## One row of the Supplies or Furniture tab: icon, name, description, a status line (which
 ## the card's refresh function fills in) and a Buy button. Returns
 ## [card, status label, button].
 func _supply_card(icon_path: String, title_text: String, blurb_text: String,
@@ -287,7 +302,7 @@ func _supply_card(icon_path: String, title_text: String, blurb_text: String,
 	card.add_theme_constant_override("separation", 20)
 
 	var icon := TextureRect.new()
-	icon.texture = _icon_texture(icon_path)
+	icon.texture = Global.trimmed_texture(icon_path)
 	icon.custom_minimum_size = Vector2(96, 96)
 	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
@@ -315,102 +330,103 @@ func _supply_card(icon_path: String, title_text: String, blurb_text: String,
 	return [card, status, button]
 
 
-## Store icons are drawn on a big transparent canvas; trim it to the drawing
-## so it fills the icon slot instead of sitting small in one corner.
-static func _icon_texture(path: String) -> Texture2D:
-	if not ResourceLoader.exists(path):
-		return null
-	var texture: Texture2D = load(path)
-	var image := texture.get_image()
-	if image == null:
-		return texture
-	if image.is_compressed():
-		image.decompress()
-	var used := image.get_used_rect()
-	if used.size.x <= 0 or used.size.y <= 0 or used.size == image.get_size():
-		return texture
-	var atlas := AtlasTexture.new()
-	atlas.atlas = texture
-	atlas.region = Rect2(used)
-	return atlas
-
-
 func _food_bag_card() -> Control:
 	var parts := _supply_card(FOOD_BAG_ICON, "Food Bag",
-		("Crispy feeds himself for a week: his Hunger won't drop below %d. "
-		+ "Buying another while one is open adds another week.") % int(Global.FOOD_BAG_MIN_HUNGER),
+		("While it stands in the hallway, Crispy feeds himself: his Hunger won't "
+		+ "drop below %d. Lasts 7 days once placed. Putting it back in your "
+		+ "inventory pauses it.") % int(Global.FOOD_BAG_MIN_HUNGER),
 		Global.FOOD_BAG_PRICE, _buy_food_bag)
 	_food_status = parts[1]
-	_food_button = parts[2]
 	return parts[0]
 
 
 func _litter_mat_card() -> Control:
 	var parts := _supply_card(LITTER_MAT_ICON, "Litter Bag",
-		("A bag of %d litter mats. One goes down in the hallway and catches "
-		+ "Crispy's accidents so you don't have to wipe up puddles. Each mat "
-		+ "lasts %d accidents, then the next one from the bag replaces it.")
+		("A bag of %d litter mats to place in the hallway. They catch Crispy's "
+		+ "accidents so you don't have to wipe up puddles. Each mat lasts "
+		+ "%d accidents.")
 		% [Global.LITTER_BAG_MATS, Global.LITTER_MAT_USES],
 		Global.LITTER_MAT_PRICE, _buy_litter_mat)
 	_mat_status = parts[1]
 	return parts[0]
 
 
+func _cat_wash_card() -> Control:
+	var parts := _supply_card(CAT_WASH_ICON, "Cat Wash",
+		("Place it in the hallway and Crispy will wash himself in it whenever "
+		+ "his Hygiene runs out. Slower than giving him a shower yourself."),
+		Global.CAT_WASH_PRICE, _buy_cat_wash)
+	_wash_status = parts[1]
+	_wash_button = parts[2]
+	return parts[0]
+
+
+## Whether a store label is still on screen: they are freed along with the store
+## screen when another screen is shown.
+func _is_showing(label) -> bool:
+	return is_instance_valid(label) and not label.is_queued_for_deletion()
+
+
+func _set_status(label: Label, placed_text: String, stored: int) -> void:
+	var parts: Array[String] = []
+	if not placed_text.is_empty():
+		parts.append(placed_text)
+	if stored > 0:
+		parts.append("%d in your inventory." % stored)
+	label.text = " ".join(parts) if not parts.is_empty() else "You have none."
+	label.add_theme_color_override("font_color", COLOR_HINT if placed_text.is_empty() else COLOR_OK)
+
+
 func _refresh_food_bag() -> void:
-	# Freed along with the store screen when another screen is shown.
-	if _food_status == null or not is_instance_valid(_food_status) or _food_status.is_queued_for_deletion():
+	if not _is_showing(_food_status):
 		return
-	if Global.food_bag_active():
-		_food_status.text = "Open: %s left." % _format_time_left(Global.food_bag_seconds_left())
-		_food_status.add_theme_color_override("font_color", COLOR_OK)
-	else:
-		_food_status.text = "Not in use."
-		_food_status.add_theme_color_override("font_color", COLOR_HINT)
+	_set_status(_food_status,
+		"In the hallway: %s left." % Global.format_time_left(Global.food_bag_seconds_left())
+			if Global.food_bag_active() else "",
+		Global.stored_hub_items("food_bag").size())
 
 
 func _refresh_litter_mats() -> void:
-	if _mat_status == null or not is_instance_valid(_mat_status) or _mat_status.is_queued_for_deletion():
+	if not _is_showing(_mat_status):
 		return
-	var mats: int = Global.litter_mats
-	if mats <= 0:
-		_mat_status.text = "None down."
-		_mat_status.add_theme_color_override("font_color", COLOR_HINT)
+	var placed: int = Global.placed_hub_items("litter_mat").size()
+	_set_status(_mat_status, "%d in the hallway." % placed if placed > 0 else "",
+		Global.stored_hub_items("litter_mat").size())
+
+
+func _refresh_cat_wash() -> void:
+	if not _is_showing(_wash_status):
 		return
-	var text := "Down in the hallway (%s)." % ("used once" if Global.litter_mat_uses > 0 else "fresh")
-	if mats > 1:
-		text += " %d spare%s." % [mats - 1, "" if mats == 2 else "s"]
-	_mat_status.text = text
-	_mat_status.add_theme_color_override("font_color", COLOR_OK)
+	_set_status(_wash_status,
+		"" if Global.placed_hub_items("cat_wash").is_empty() else "In the hallway.",
+		Global.stored_hub_items("cat_wash").size())
+	if not Global.owned_hub_items("cat_wash").is_empty():
+		_wash_button.text = "Owned"
+		_wash_button.disabled = true
+
+
+## Says how many Kitcoins are missing and returns false if it costs too much.
+func _can_afford(price: int, item_name: String) -> bool:
+	if Global.kitcoins >= price:
+		return true
+	_say("You need %d more Kitcoins for a %s." % [price - Global.kitcoins, item_name], COLOR_ERROR)
+	return false
 
 
 func _buy_litter_mat() -> void:
-	if Global.kitcoins < Global.LITTER_MAT_PRICE:
-		_say("You need %d more Kitcoins for a Litter Bag." % (Global.LITTER_MAT_PRICE - Global.kitcoins), COLOR_ERROR)
-		return
-	var first: bool = Global.litter_mats == 0
-	if Global.buy_litter_mat():
-		_say(("Litter Bag opened! A mat is down in the hallway and %d are spares." % (Global.LITTER_BAG_MATS - 1))
-			if first else "%d more litter mats stored for later." % Global.LITTER_BAG_MATS, COLOR_OK)
-	_refresh_litter_mats()
+	if _can_afford(Global.LITTER_MAT_PRICE, "Litter Bag") and Global.buy_litter_mat():
+		_say("%d litter mats added to your inventory. Place them in the hallway from the Workshop door."
+			% Global.LITTER_BAG_MATS, COLOR_OK)
 
 
 func _buy_food_bag() -> void:
-	if Global.kitcoins < Global.FOOD_BAG_PRICE:
-		_say("You need %d more Kitcoins for a Food Bag." % (Global.FOOD_BAG_PRICE - Global.kitcoins), COLOR_ERROR)
-		return
-	if Global.buy_food_bag():
-		_say("Food Bag opened! Crispy won't go hungry this week.", COLOR_OK)
-	_refresh_food_bag()
+	if _can_afford(Global.FOOD_BAG_PRICE, "Food Bag") and Global.buy_food_bag():
+		_say("Food Bag added to your inventory. " + BUILD_HINT, COLOR_OK)
 
 
-static func _format_time_left(seconds: float) -> String:
-	var hours := int(ceil(seconds / 3600.0))
-	if hours >= 24:
-		var days := hours / 24
-		var rest := hours % 24
-		return "%d day%s%s" % [days, "" if days == 1 else "s",
-			"" if rest == 0 else ", %d hour%s" % [rest, "" if rest == 1 else "s"]]
-	return "%d hour%s" % [hours, "" if hours == 1 else "s"]
+func _buy_cat_wash() -> void:
+	if _can_afford(Global.CAT_WASH_PRICE, "Cat Wash") and Global.buy_cat_wash():
+		_say("The Cat Wash is yours! " + BUILD_HINT, COLOR_OK)
 
 
 ## ---------------------------------------------------------------------------

@@ -1,4 +1,4 @@
-[gd_scene load_steps=50 format=3 uid="uid://cax4rbxu3xl4m"]
+[gd_scene load_steps=53 format=3 uid="uid://cax4rbxu3xl4m"]
 
 [ext_resource type="Script" uid="uid://c2dqaqa8syi1h" path="res://scripts/hub.gd" id="1_4oyfp"]
 [ext_resource type="Texture2D" uid="uid://dlbmmwgfog3m" path="res://sprites/skins/Crispy/crispy.png" id="1_qssp3"]
@@ -37,6 +37,9 @@
 [ext_resource type="Texture2D" uid="uid://ckiatqntb8oem" path="res://sprites/mood_and_room_icons/mood_happy.png" id="31_gpsrd"]
 [ext_resource type="Texture2D" uid="uid://k7fauanwvng" path="res://sprites/mood_and_room_icons/mood_neutral.png" id="31_m0pb7"]
 [ext_resource type="Texture2D" uid="uid://b5fj4o7gpghcv" path="res://sprites/mood_and_room_icons/mood_sad.png" id="33_i5mx8"]
+[ext_resource type="Texture2D" uid="uid://d1wla3eysuln1" path="res://sprites/skins/Crispy/crispy_walk-into-cat-wash.png" id="40_walkin"]
+[ext_resource type="Texture2D" uid="uid://dx5gk5gv6exif" path="res://sprites/skins/Crispy/crispy_cat-wash_1_tail.png" id="41_tail"]
+[ext_resource type="AudioStream" uid="uid://dt067tneqp13v" path="res://sfx/meow_happy.mp3" id="42_happy"]
 
 [sub_resource type="CircleShape2D" id="CircleShape2D_qssp3"]
 radius = 25.342098
@@ -78,6 +81,36 @@ tracks/2/keys = {
 "transitions": PackedFloat32Array(1),
 "update": 1,
 "values": [false]
+}
+
+[sub_resource type="Animation" id="Animation_pq2aq"]
+resource_name = "brush_0"
+tracks/0/type = "value"
+tracks/0/imported = false
+tracks/0/enabled = true
+tracks/0/path = NodePath("Sprite2D:texture")
+tracks/0/interp = 1
+tracks/0/loop_wrap = true
+tracks/0/keys = {
+"times": PackedFloat32Array(0),
+"transitions": PackedFloat32Array(1),
+"update": 1,
+"values": [ExtResource("27_ad1he")]
+}
+
+[sub_resource type="Animation" id="Animation_o6dpi"]
+resource_name = "brush_1"
+tracks/0/type = "value"
+tracks/0/imported = false
+tracks/0/enabled = true
+tracks/0/path = NodePath("Sprite2D:texture")
+tracks/0/interp = 1
+tracks/0/loop_wrap = true
+tracks/0/keys = {
+"times": PackedFloat32Array(0),
+"transitions": PackedFloat32Array(1),
+"update": 1,
+"values": [ExtResource("28_svbvo")]
 }
 
 [sub_resource type="Animation" id="Animation_trb2f"]
@@ -184,9 +217,6 @@ tracks/0/keys = {
 
 [sub_resource type="Animation" id="Animation_gpsrd"]
 resource_name = "walk_into_cat_wash"
-
-[sub_resource type="Animation" id="Animation_pq2aq"]
-resource_name = "brush_0"
 tracks/0/type = "value"
 tracks/0/imported = false
 tracks/0/enabled = true
@@ -197,22 +227,7 @@ tracks/0/keys = {
 "times": PackedFloat32Array(0),
 "transitions": PackedFloat32Array(1),
 "update": 1,
-"values": [ExtResource("27_ad1he")]
-}
-
-[sub_resource type="Animation" id="Animation_o6dpi"]
-resource_name = "brush_1"
-tracks/0/type = "value"
-tracks/0/imported = false
-tracks/0/enabled = true
-tracks/0/path = NodePath("Sprite2D:texture")
-tracks/0/interp = 1
-tracks/0/loop_wrap = true
-tracks/0/keys = {
-"times": PackedFloat32Array(0),
-"transitions": PackedFloat32Array(1),
-"update": 1,
-"values": [ExtResource("28_svbvo")]
+"values": [ExtResource("40_walkin")]
 }
 
 [sub_resource type="AnimationLibrary" id="AnimationLibrary_s6eg2"]
@@ -447,6 +462,11 @@ scale = Vector2(3, 3)
 input_pickable = true
 script = ExtResource("2_w6xti")
 
+[node name="WashTail" type="Sprite2D" parent="Cat"]
+visible = false
+scale = Vector2(0.05, 0.05)
+texture = ExtResource("41_tail")
+
 [node name="Sprite2D" type="Sprite2D" parent="Cat"]
 scale = Vector2(0.05, 0.05)
 texture = ExtResource("1_qssp3")
@@ -478,6 +498,7 @@ stream = ExtResource("5_3wyi3")
 stream = ExtResource("6_441x5")
 
 [node name="MeowHappy" type="AudioStreamPlayer" parent="Cat/SFX"]
+stream = ExtResource("42_happy")
 
 [node name="Purr" type="AudioStreamPlayer" parent="Cat/SFX"]
 stream = ExtResource("13_7t3s2")

@@ -1,6 +1,9 @@
-[gd_scene load_steps=3 format=3 uid="uid://q3mluq4dnllv"]
+[gd_scene load_steps=6 format=3 uid="uid://q3mluq4dnllv"]
 
 [ext_resource type="Texture2D" uid="uid://bk4281n21gafy" path="res://sprites/build_mode/clipboard.png" id="1_ewjmv"]
+[ext_resource type="Texture2D" uid="uid://cpf0xt4tjp8vg" path="res://sprites/ui/IconBack.png" id="2_7l85a"]
+[ext_resource type="Texture2D" uid="uid://chh237kv5fgim" path="res://sprites/ui/IconBackPressed.png" id="3_6apx5"]
+[ext_resource type="Texture2D" uid="uid://dv7ykceyk2ka1" path="res://sprites/ui/IconBackHover.png" id="4_ixkra"]
 
 [sub_resource type="RectangleShape2D" id="RectangleShape2D_h684f"]
 size = Vector2(846, 313)
@@ -16,3 +19,13 @@ texture = ExtResource("1_ewjmv")
 [node name="SquareArea" type="CollisionShape2D" parent="Area2D"]
 position = Vector2(555, 399.5)
 shape = SubResource("RectangleShape2D_h684f")
+
+[node name="BackButton" type="TextureButton" parent="."]
+offset_left = 888.0
+offset_top = 97.0
+offset_right = 1199.0
+offset_bottom = 360.0
+scale = Vector2(0.25, 0.25)
+texture_normal = ExtResource("2_7l85a")
+texture_pressed = ExtResource("3_6apx5")
+texture_hover = ExtResource("4_ixkra")

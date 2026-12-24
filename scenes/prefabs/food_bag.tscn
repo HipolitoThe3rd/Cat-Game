@@ -1,0 +1,11 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Texture2D" uid="uid://cijqunul0rew8" path="res://sprites/mood_and_room_icons/food_bag.png" id="1_bag"]
+
+[node name="FoodBag" type="Node2D"]
+scale = Vector2(0.33, 0.33)
+
+[node name="Sprite2D" type="Sprite2D" parent="."]
+texture = ExtResource("1_bag")
+region_enabled = true
+region_rect = Rect2(577, 134, 317, 321)

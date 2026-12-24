@@ -86,8 +86,8 @@ var poop_in_litterbox = 0 # how much poop is in the litterbox; default 0
 
 # Accidents ------------------------------------------------------------------
 # Every accident leaves a puddle in the hallway that has to be wiped up, unless
-# a litter mat is down: the mat catches it instead, turning yellow after the
-# first use and being thrown away after the second.
+# a litter mat has been placed: the mat catches it instead, turning yellow after
+# the first use and being thrown away after the second.
 const ACCIDENT_CLEANLINESS_COST := 30.0
 const LITTER_MAT_PRICE := 30 # for a whole Litter Bag
 const LITTER_BAG_MATS := 5 # mats in one Litter Bag from the store
@@ -98,17 +98,67 @@ const PUDDLE_MAX_X := 1042.0
 const PUDDLE_MIN_Y := 560.0 # on the hallway floor, in front of the wall line
 const PUDDLE_MAX_Y := 610.0
 const PUDDLE_VARIANTS := 4
+const PUDDLE_SIZE := Vector2(125, 44) # on screen, around its x, y
 # A puddle this close to another one counts as the same spot and is dropped, so
 # puddles can never pile up without limit (at most ~11 fit across a section).
 const PUDDLE_SAME_SPOT_X := 90.0
 const PUDDLE_SAME_SPOT_Y := 40.0
-var litter_mats := 0 # mats owned, including the one lying in the hallway
-var litter_mat_uses := 0 # accidents the current mat has already caught
 var pee_puddles: Array = [] # {id, section, x, y, variant, flip}
 var _next_puddle_id := 1
 ## Fires after every accident. puddle is the new puddle, or empty if a litter
-## mat caught it.
-signal accident_happened(puddle: Dictionary)
+## mat caught it; mat_id is then that mat's hub item id (else 0).
+signal accident_happened(puddle: Dictionary, mat_id: int)
+
+# Hallway items (Build Mode) ---------------------------------------------------
+# Everything that can stand in the hallway: the doors, and what the player buys.
+# An item only does its job while it is placed; otherwise it waits in the
+# player's inventory. How each one looks in the hallway is in hub_decor.gd.
+#   door       - this item is a door in hub.tscn, at this path. Everyone owns it.
+#   fixed      - can be moved but never put away
+#   max_owned  - the store won't sell more than this many
+#   max_placed - how many can be out at once (no limit if missing)
+#   size       - how much of the hallway it visibly covers, for all but doors.
+#                Puddles and these items are kept off each other.
+const HUB_ITEMS := {
+	"door_kitchen": {"name": "Kitchen Door", "door": "HallwayStart/Doors/Door1",
+		"icon": "res://sprites/mood_and_room_icons/hunger.png"},
+	"door_bath": {"name": "Bath Door", "door": "HallwayStart/Doors/Door2",
+		"icon": "res://sprites/mood_and_room_icons/hygiene.png"},
+	"door_litter": {"name": "Litter Room Door", "door": "HallwayStart/Doors/Door3",
+		"icon": "res://sprites/mood_and_room_icons/bladder.png"},
+	"door_bedroom": {"name": "Bedroom Door", "door": "HallwayStart/Doors/Door4",
+		"icon": "res://sprites/mood_and_room_icons/energy.png"},
+	"door_playroom": {"name": "Playroom Door", "door": "HallwayStart/Doors/Door5",
+		"icon": "res://sprites/mood_and_room_icons/fun.png"},
+	"door_office": {"name": "Office Door", "door": "HallwayLeft1/Doors/DoorOffice", "fixed": true,
+		"icon": "res://sprites/office/office_icon.png"},
+	"door_workshop": {"name": "Workshop Door", "door": "HallwayLeft1/Doors/DoorWorkshop", "fixed": true,
+		"icon": "res://sprites/mood_and_room_icons/build_mode.png"},
+	"door_options": {"name": "Options Door", "door": "HallwayLeft1/Doors/DoorOptions", "fixed": true,
+		"icon": "res://sprites/mood_and_room_icons/settings.png"},
+	"cat_wash": {"name": "Cat Wash", "max_owned": 1, "size": Vector2(196, 194),
+		"icon": "res://sprites/hub_props/Cat Wash/cat_wash.png"},
+	"food_bag": {"name": "Food Bag", "max_placed": 1, "size": Vector2(105, 106),
+		"icon": "res://sprites/mood_and_room_icons/food_bag.png"},
+	"litter_mat": {"name": "Litter Mat", "size": Vector2(202, 60),
+		"icon": "res://sprites/hub_props/litter_mat.png"},
+}
+# Every item the player owns, one Dictionary each: {id, item, placed} plus
+#   section, x, y - where it stands: its bottom center, within that section.
+#                   Doors have none until moved, and stay where hub.tscn has them.
+#   uses          - litter_mat: accidents it has caught
+#   until_unix    - food_bag, while placed: when it runs out
+#   seconds_left  - food_bag, while in the inventory: its time is on hold
+var hub_items: Array = []
+var _next_hub_item_id := 1
+## An item was bought, placed, moved, put away or used up.
+signal hub_items_changed
+
+# Crispy washes himself in the Cat Wash once his cleanliness hits 0. It is much
+# slower than the shower (WASH_AMOUNT_PER_TICK in cat_bath.gd: 1 per second).
+const CAT_WASH_PRICE := 500
+const CAT_WASH_PER_SECOND := 0.4
+var cat_washing := false # he is in (or on his way to) the Cat Wash
 
 # Playroom laser maze; dynamic difficulty adjustment nudges this up on every
 # win and back down every time the player has to hit Reset. 0 is gentlest.
@@ -117,14 +167,15 @@ var playroom_difficulty: float = 0.15
 # game's currency. can be used to buy clothes, skins, furniture, toys, etc.
 # a paycheck with Kitcoins is earned every week.
 var kitcoins: int = 0
+const CHEAT_KITCOINS := 999999
 
 # Office PC store -------------------------------------------------------------
-# Food bag: while one lasts, Crispy feeds himself and hunger never drops below
-# FOOD_BAG_MIN_HUNGER. Buying another while one is active adds another week.
+# Food bag: while one stands in the hallway, Crispy feeds himself and hunger
+# never drops below FOOD_BAG_MIN_HUNGER. It lasts FOOD_BAG_SECONDS of real time
+# in the hallway; putting it back in the inventory stops the clock.
 const FOOD_BAG_PRICE := 40
 const FOOD_BAG_SECONDS := 7 * 24 * 3600.0
 const FOOD_BAG_MIN_HUNGER := 75.0
-var food_bag_until_unix := 0.0 # unix time the current food bag runs out
 
 # Letter designs, from res://backgrounds/Mail/mbg_<id>.jpg. Price 0 (and no
 # min_tier) means every player has it from the start. min_tier designs are for
@@ -302,6 +353,7 @@ func _ready() -> void:
 	if not save_available:
 		push_warning("Cat Game: persistent storage unavailable; progress will not be saved.")
 	save_path = _startup_save_path()
+	_ensure_doors()
 	load_game()
 	update_mood() # a brand new save never reaches apply_save()
 	_start_mail_if_new()
@@ -350,6 +402,7 @@ func _note_touch() -> void:
 
 func _process(delta: float) -> void:
 	_update_touch_cursor()
+	_remove_empty_food_bags()
 	if food_bag_active():
 		hunger = maxf(hunger, FOOD_BAG_MIN_HUNGER)
 	update_mood()
@@ -438,34 +491,198 @@ func spend_kitcoins(amount: int) -> bool:
 	return true
 
 
+## When the food bag in the hallway runs out (unix time), or 0 if none is out.
+func food_bag_until() -> float:
+	var until := 0.0
+	for bag in placed_hub_items("food_bag"):
+		until = maxf(until, float(bag.get("until_unix", 0.0)))
+	return until
+
+
 func food_bag_active() -> bool:
-	return Time.get_unix_time_from_system() < food_bag_until_unix
+	return Time.get_unix_time_from_system() < food_bag_until()
 
 
 func food_bag_seconds_left() -> float:
-	return maxf(0.0, food_bag_until_unix - Time.get_unix_time_from_system())
+	return maxf(0.0, food_bag_until() - Time.get_unix_time_from_system())
 
 
-## Buys a food bag; it starts working straight away. Returns whether it worked.
+func _remove_empty_food_bags() -> void:
+	var now := Time.get_unix_time_from_system()
+	for bag in placed_hub_items("food_bag"):
+		if float(bag.get("until_unix", 0.0)) <= now:
+			hub_items.erase(bag)
+			hub_items_changed.emit()
+
+
+## Buys a food bag. It goes to the inventory and starts working once placed.
+## Returns whether it worked.
 func buy_food_bag() -> bool:
 	if not spend_kitcoins(FOOD_BAG_PRICE):
 		return false
-	var start := maxf(food_bag_until_unix, Time.get_unix_time_from_system())
-	food_bag_until_unix = start + FOOD_BAG_SECONDS
-	hunger = maxf(hunger, FOOD_BAG_MIN_HUNGER)
+	_add_hub_item("food_bag", {"seconds_left": FOOD_BAG_SECONDS})
 	save_game()
 	return true
 
 
-## Buys a Litter Bag of LITTER_BAG_MATS mats. If none is down yet the first
-## goes straight into the hallway; the rest wait as spares to replace it, one at
-## a time. Returns whether it worked.
+## Buys a Litter Bag: LITTER_BAG_MATS mats for the inventory, each of which can
+## be placed. Returns whether it worked.
 func buy_litter_mat() -> bool:
 	if not spend_kitcoins(LITTER_MAT_PRICE):
 		return false
-	litter_mats += LITTER_BAG_MATS
+	for i in LITTER_BAG_MATS:
+		_add_hub_item("litter_mat", {"uses": 0})
 	save_game()
 	return true
+
+
+## Buys the Cat Wash, for the inventory. Returns whether it worked.
+func buy_cat_wash() -> bool:
+	if owned_hub_items("cat_wash").size() >= int(HUB_ITEMS.cat_wash.max_owned):
+		return false
+	if not spend_kitcoins(CAT_WASH_PRICE):
+		return false
+	_add_hub_item("cat_wash")
+	save_game()
+	return true
+
+
+## ---------------------------------------------------------------------------
+## Hallway items
+## ---------------------------------------------------------------------------
+
+func _add_hub_item(item: String, state := {}) -> Dictionary:
+	var entry := {"id": _next_hub_item_id, "item": item, "placed": false}
+	entry.merge(state)
+	_next_hub_item_id += 1
+	hub_items.append(entry)
+	hub_items_changed.emit()
+	return entry
+
+
+## Everyone has every door; one missing from the save goes in its usual place.
+func _ensure_doors() -> void:
+	for item in HUB_ITEMS:
+		if HUB_ITEMS[item].has("door") and owned_hub_items(item).is_empty():
+			_add_hub_item(item, {}).placed = true
+
+
+## The item with this id, or an empty dictionary if it is gone.
+func hub_item(id: int) -> Dictionary:
+	for entry in hub_items:
+		if int(entry.id) == id:
+			return entry
+	return {}
+
+
+## Items of a kind (or all of them), placed or not.
+func owned_hub_items(item := "") -> Array:
+	return hub_items.filter(func(e): return item.is_empty() or e.item == item)
+
+
+func placed_hub_items(item := "") -> Array:
+	return hub_items.filter(func(e): return e.placed and (item.is_empty() or e.item == item))
+
+
+func stored_hub_items(item := "") -> Array:
+	return hub_items.filter(func(e): return not e.placed and (item.is_empty() or e.item == item))
+
+
+## Whether one more of this kind may be put in the hallway.
+func can_place_hub_item(item: String) -> bool:
+	var limit := int(HUB_ITEMS[item].get("max_placed", 0))
+	return limit == 0 or placed_hub_items(item).size() < limit
+
+
+## Puts an item from the inventory in the hallway, or moves one already there.
+## x, y is its bottom center within the section. Returns whether it worked.
+func place_hub_item(id: int, section: String, x: float, y: float) -> bool:
+	var entry := hub_item(id)
+	if entry.is_empty() or (not entry.placed and not can_place_hub_item(entry.item)):
+		return false
+	if not entry.placed and entry.item == "food_bag":
+		entry["until_unix"] = Time.get_unix_time_from_system() \
+			+ float(entry.get("seconds_left", FOOD_BAG_SECONDS))
+		entry.erase("seconds_left")
+	entry["placed"] = true
+	entry["section"] = section
+	entry["x"] = x
+	entry["y"] = y
+	hub_items_changed.emit()
+	save_game()
+	return true
+
+
+## Whether an item in the hallway can be put back in the inventory.
+func can_store_hub_item(id: int) -> bool:
+	var entry := hub_item(id)
+	return not entry.is_empty() and entry.placed \
+		and not HUB_ITEMS[entry.item].get("fixed", false) \
+		and not (entry.item == "cat_wash" and cat_washing)
+
+
+## Takes an item out of the hallway, back into the inventory. Returns whether
+## it worked.
+func store_hub_item(id: int) -> bool:
+	if not can_store_hub_item(id):
+		return false
+	var entry := hub_item(id)
+	if entry.item == "food_bag":
+		entry["seconds_left"] = maxf(0.0,
+			float(entry.get("until_unix", 0.0)) - Time.get_unix_time_from_system())
+		entry.erase("until_unix")
+	entry["placed"] = false
+	for key in ["section", "x", "y"]:
+		entry.erase(key)
+	hub_items_changed.emit()
+	save_game()
+	return true
+
+
+## The placed mat that catches an accident at spot: the closest one in that
+## section if there is one, otherwise any. Empty if no mat is down.
+func _mat_for_accident(spot: Dictionary) -> Dictionary:
+	var best := {}
+	var best_distance := INF
+	for mat in placed_hub_items("litter_mat"):
+		var distance := absf(float(mat.get("x", 0.0)) - float(spot.get("x", 0.0)))
+		if mat.get("section", "") != spot.get("section", ""):
+			distance += 100000.0
+		if distance < best_distance:
+			best = mat
+			best_distance = distance
+	return best
+
+
+## Reads the hallway items out of a save, converting saves from before Build
+## Mode, when an open food bag and a litter mat were in the hallway by themselves.
+func _load_hub_items(cfg: ConfigFile) -> void:
+	hub_items = []
+	_next_hub_item_id = maxi(1, int(cfg.get_value("hub", "next_item_id", 1)))
+	var saved = cfg.get_value("hub", "items") if cfg.has_section_key("hub", "items") else null
+	if saved is Array:
+		for entry in saved:
+			if entry is Dictionary and entry.has("id") and entry.get("item") in HUB_ITEMS:
+				entry["placed"] = bool(entry.get("placed", false))
+				hub_items.append(entry)
+				_next_hub_item_id = maxi(_next_hub_item_id, int(entry.id) + 1)
+	else:
+		var mats := maxi(0, int(cfg.get_value("world", "litter_mats", 0)))
+		for i in mats:
+			_add_hub_item("litter_mat", {"uses": 0})
+		if mats > 0:
+			var uses := int(cfg.get_value("world", "litter_mat_uses", 0))
+			owned_hub_items("litter_mat")[0].merge({"placed": true, "section": HUB_SECTION,
+				"x": 930.0, "y": 615.0, "uses": clampi(uses, 0, LITTER_MAT_USES - 1)}, true)
+		var until := float(cfg.get_value("store", "food_bag_until_unix", 0.0))
+		# Compared with when the game was last played, so that the part of an
+		# absence it covered still counts (see _apply_offline_decay()).
+		if until > float(cfg.get_value("meta", "last_played_unix", 0.0)):
+			_add_hub_item("food_bag", {"until_unix": until}).merge({"placed": true,
+				"section": HUB_SECTION, "x": 690.0, "y": 560.0}, true)
+	_ensure_doors()
+	cat_washing = bool(cfg.get_value("hub", "cat_washing", false)) \
+		and not placed_hub_items("cat_wash").is_empty()
 
 
 ## Crispy's bladder ran out. spot is {section, x} for where he was standing in
@@ -474,11 +691,13 @@ func buy_litter_mat() -> bool:
 func have_accident(spot: Dictionary = {}) -> Dictionary:
 	bladder = 100
 	var puddle := {}
-	if litter_mats > 0:
-		litter_mat_uses += 1
-		if litter_mat_uses >= LITTER_MAT_USES:
-			litter_mats -= 1
-			litter_mat_uses = 0
+	var mat_id := 0
+	var mat := _mat_for_accident(spot)
+	if not mat.is_empty():
+		mat_id = int(mat.id)
+		mat["uses"] = int(mat.get("uses", 0)) + 1
+		if mat.uses >= LITTER_MAT_USES:
+			hub_items.erase(mat)
 	else:
 		cleanliness = maxf(0.0, cleanliness - ACCIDENT_CLEANLINESS_COST)
 		var x := randf_range(PUDDLE_MIN_X, PUDDLE_MAX_X)
@@ -492,11 +711,43 @@ func have_accident(spot: Dictionary = {}) -> Dictionary:
 			"variant": randi() % PUDDLE_VARIANTS,
 			"flip": randf() < 0.5,
 		}
+		_move_puddle_off_items(puddle)
 		_next_puddle_id += 1
 		if not puddle_spot_taken(puddle):
 			pee_puddles.append(puddle)
-	accident_happened.emit(puddle)
+	accident_happened.emit(puddle, mat_id)
 	return puddle
+
+
+## Slides a new puddle sideways to the nearest floor that no item covers.
+func _move_puddle_off_items(puddle: Dictionary) -> void:
+	var from_x: float = puddle.x
+	for step in int((PUDDLE_MAX_X - PUDDLE_MIN_X) / 5.0) + 1:
+		for side in [1, -1]:
+			var x: float = from_x + side * step * 5.0
+			if x >= PUDDLE_MIN_X and x <= PUDDLE_MAX_X \
+					and not _item_covers(puddle.section, puddle_rect(Vector2(x, puddle.y))):
+				puddle["x"] = x
+				return
+
+
+## Whether a placed item (doors aside) covers any of this part of a section.
+func _item_covers(section: String, rect: Rect2) -> bool:
+	for entry in placed_hub_items():
+		if HUB_ITEMS[entry.item].has("size") and entry.get("section", "") == section \
+				and hub_item_rect(entry.item, Vector2(entry.x, entry.y)).intersects(rect):
+			return true
+	return false
+
+
+static func puddle_rect(center: Vector2) -> Rect2:
+	return Rect2(center - PUDDLE_SIZE / 2.0, PUDDLE_SIZE)
+
+
+## What an item that is not a door covers when its bottom center is at foot.
+static func hub_item_rect(item: String, foot: Vector2) -> Rect2:
+	var size: Vector2 = HUB_ITEMS[item].size
+	return Rect2(foot - Vector2(size.x / 2.0, size.y), size)
 
 
 ## Whether a puddle at this spot would land on one that is already there.
@@ -630,12 +881,63 @@ func _register_skin_commands() -> void:
 	Console.add_command("051426", set_skin.bind(skins.COLTRANE))
 	# Debug helpers until the hub has a way into the inbox.
 	Console.add_command("inbox", func(): get_tree().change_scene_to_file("res://scenes/inbox.tscn"))
-	Console.add_command("payday", func():
-		last_payday_unix = 0.0
-		check_payday())
 	# Until every room has a door, jump straight to any of them.
 	Console.add_command("room", _cmd_room, ["room name"], 1, "Go to a room, e.g. room office")
 	Console.add_command_autocomplete_list("room", PackedStringArray(room_names()))
+	# Developer only: this feature is set when the game is run from the Godot
+	# editor and never in an exported build, so players don't have these.
+	if OS.has_feature("editor"):
+		Console.add_command("payday", _cmd_payday, [], 0, "Get a paycheck now (editor only)")
+		Console.add_command("kitcoins", _cmd_max_kitcoins, [], 0, "Max out Kitcoins (editor only)")
+
+
+func _cmd_payday() -> void:
+	last_payday_unix = 0.0
+	check_payday()
+
+
+func _cmd_max_kitcoins() -> void:
+	kitcoins = CHEAT_KITCOINS
+	save_game()
+	Console.print_line("You have %d Kitcoins." % kitcoins)
+
+
+## Some art is drawn on a big transparent canvas; this trims it to the drawing so
+## it fills an icon slot instead of sitting small in one corner.
+var _trimmed := {} # path -> texture
+func trimmed_texture(path: String) -> Texture2D:
+	if not _trimmed.has(path):
+		_trimmed[path] = _trim_texture(path)
+	return _trimmed[path]
+
+
+func _trim_texture(path: String) -> Texture2D:
+	if not ResourceLoader.exists(path):
+		return null
+	var texture: Texture2D = load(path)
+	var image := texture.get_image()
+	if image == null:
+		return texture
+	if image.is_compressed():
+		image.decompress()
+	var used := image.get_used_rect()
+	if used.size.x <= 0 or used.size.y <= 0 or used.size == image.get_size():
+		return texture
+	var atlas := AtlasTexture.new()
+	atlas.atlas = texture
+	atlas.region = Rect2(used)
+	return atlas
+
+
+## "6 days, 3 hours", for anything that runs out.
+static func format_time_left(seconds: float) -> String:
+	var hours := int(ceil(seconds / 3600.0))
+	if hours >= 24:
+		var days := hours / 24
+		var rest := hours % 24
+		return "%d day%s%s" % [days, "" if days == 1 else "s",
+			"" if rest == 0 else ", %d hour%s" % [rest, "" if rest == 1 else "s"]]
+	return "%d hour%s" % [hours, "" if hours == 1 else "s"]
 
 
 ## Every scene directly in res://scenes, by file name without ".tscn".
@@ -846,14 +1148,15 @@ func build_save() -> ConfigFile:
 	cfg.set_value("world", "playroom_difficulty", playroom_difficulty)
 	cfg.set_value("world", "pee_puddles", pee_puddles)
 	cfg.set_value("world", "next_puddle_id", _next_puddle_id)
-	cfg.set_value("world", "litter_mats", litter_mats)
-	cfg.set_value("world", "litter_mat_uses", litter_mat_uses)
+
+	cfg.set_value("hub", "items", hub_items)
+	cfg.set_value("hub", "next_item_id", _next_hub_item_id)
+	cfg.set_value("hub", "cat_washing", cat_washing)
 
 	cfg.set_value("cosmetic", "skin", skin)
 
 	cfg.set_value("wallet", "kitcoins", kitcoins)
 
-	cfg.set_value("store", "food_bag_until_unix", food_bag_until_unix)
 	cfg.set_value("store", "owned_mail_patterns", owned_mail_patterns)
 	cfg.set_value("store", "mail_pattern", mail_pattern)
 
@@ -918,15 +1221,13 @@ func apply_save(cfg: ConfigFile) -> bool:
 	_next_puddle_id = maxi(1, int(cfg.get_value("world", "next_puddle_id", 1)))
 	for p in pee_puddles:
 		_next_puddle_id = maxi(_next_puddle_id, int(p.id) + 1)
-	litter_mats = maxi(0, int(cfg.get_value("world", "litter_mats", 0)))
-	litter_mat_uses = clampi(int(cfg.get_value("world", "litter_mat_uses", 0)), 0, LITTER_MAT_USES - 1)
+	_load_hub_items(cfg)
 
 	var saved_skin := int(cfg.get_value("cosmetic", "skin", skin))
 	skin = saved_skin if saved_skin in skins.values() else skins.CRISPY
 
 	kitcoins = maxi(0, int(cfg.get_value("wallet", "kitcoins", kitcoins)))
 
-	food_bag_until_unix = float(cfg.get_value("store", "food_bag_until_unix", food_bag_until_unix))
 	owned_mail_patterns = []
 	var saved_patterns = cfg.get_value("store", "owned_mail_patterns", [])
 	if saved_patterns is Array:
@@ -997,7 +1298,7 @@ func _apply_offline_decay(seconds: float) -> void:
 	# A food bag kept Crispy fed for part (or all) of the absence; he only got
 	# hungry after it ran out.
 	var left_unix := Time.get_unix_time_from_system() - seconds
-	var fed_seconds := clampf(food_bag_until_unix - left_unix, 0.0, seconds)
+	var fed_seconds := clampf(food_bag_until() - left_unix, 0.0, seconds)
 	var hungry_hours := minf((seconds - fed_seconds) / 3600.0, MAX_OFFLINE_HOURS)
 	if fed_seconds > 0.0:
 		hunger = maxf(hunger, FOOD_BAG_MIN_HUNGER)
@@ -1072,8 +1373,10 @@ func _reset_state() -> void:
 	playroom_difficulty = 0.15
 	pee_puddles = []
 	_next_puddle_id = 1
-	litter_mats = 0
-	litter_mat_uses = 0
+	hub_items = []
+	_next_hub_item_id = 1
+	_ensure_doors()
+	cat_washing = false
 	offline_summary = {}
 	kitcoins = 0
 	mail = []
@@ -1082,7 +1385,6 @@ func _reset_state() -> void:
 	mood_seconds = 0.0
 	mood_weighted_sum = 0.0
 	skin = skins.CRISPY
-	food_bag_until_unix = 0.0
 	owned_mail_patterns = []
 	mail_pattern = "default"
 
