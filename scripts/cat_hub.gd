@@ -204,5 +204,7 @@ func _on_animation_player_animation_finished(anim_name: StringName) -> void:
 			anim_play.play("RESET")
 		"tired":
 			anim_play.play("RESET")
+		"walk_into_cat_wash":
+			anim_play.play("brush_0")
 		_:
 			pass

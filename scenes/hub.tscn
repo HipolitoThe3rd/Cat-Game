@@ -663,7 +663,7 @@ scale = Vector2(0.85, 0.85)
 [connection signal="pressed" from="HallwayStart/Doors/Door4" to="." method="_on_door_4_pressed"]
 [connection signal="pressed" from="HallwayStart/Doors/Door5" to="." method="_on_door_5_pressed"]
 [connection signal="pressed" from="HallwayLeft1/Doors/DoorOffice" to="." method="_on_door_office_pressed"]
-[connection signal="pressed" from="HallwayLeft1/Doors/DoorWorkshop" to="." method="_on_door_office_pressed"]
+[connection signal="pressed" from="HallwayLeft1/Doors/DoorWorkshop" to="." method="_on_door_workshop_pressed"]
 [connection signal="pressed" from="HallwayLeft1/Doors/DoorOptions" to="." method="_on_door_options_pressed"]
 [connection signal="input_event" from="Cat" to="." method="_on_cat_input_event"]
 [connection signal="mouse_entered" from="Cat" to="." method="_on_cat_mouse_entered"]

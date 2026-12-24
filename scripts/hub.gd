@@ -208,6 +208,9 @@ func _on_door_5_pressed() -> void:
 func _on_door_office_pressed() -> void:
 	get_tree().change_scene_to_file(room_office)
 
+func _on_door_workshop_pressed() -> void:
+	pass # Replace with function body.
+
 func _on_door_options_pressed() -> void:
 	get_tree().change_scene_to_file(room_options)
 
