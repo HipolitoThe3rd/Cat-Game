@@ -154,7 +154,7 @@ func _sync() -> void:
 func _register() -> void:
 	var res := await _request(HTTPClient.METHOD_POST, "register", {})
 	if not res.ok:
-		_poll_countdown = RETRY_INTERVAL
+		_poll_countdown = 0.0 if res.get("stale", false) else RETRY_INTERVAL
 		return
 	player_id = str(res.data.get("player_id", ""))
 	secret = str(res.data.get("secret", ""))
@@ -167,7 +167,7 @@ func _register() -> void:
 func _fetch_inbox() -> void:
 	var res := await _request(HTTPClient.METHOD_GET, "inbox")
 	if not res.ok:
-		_poll_countdown = RETRY_INTERVAL
+		_poll_countdown = 0.0 if res.get("stale", false) else RETRY_INTERVAL
 		return
 
 	var letters = res.data.get("letters", [])
@@ -207,11 +207,14 @@ func _has_letter(server_id: String) -> bool:
 
 
 ## Makes one API call and returns {ok, data, error}. Never fails loudly: mail is
-## a bonus, so being offline just means trying again later.
+## a bonus, so being offline just means trying again later. A reply for a mail
+## account that was switched away from meanwhile (logging in or out) counts as
+## failed and has "stale" set, so it can't touch the account in use now.
 func _request(method: HTTPClient.Method, action: String, body = null) -> Dictionary:
 	var http := HTTPRequest.new()
 	http.timeout = 15.0
 	add_child(http)
+	var sent_id := player_id
 
 	var headers := PackedStringArray(["Content-Type: application/json"])
 	if is_registered():
@@ -226,6 +229,8 @@ func _request(method: HTTPClient.Method, action: String, body = null) -> Diction
 
 	var result: Array = await http.request_completed
 	http.queue_free()
+	if player_id != sent_id:
+		return {"ok": false, "stale": true, "data": {}, "error": "Your mail account changed. Please try again."}
 	var code: int = result[1]
 	var parsed = JSON.parse_string((result[3] as PackedByteArray).get_string_from_utf8())
 	var data: Dictionary = parsed if parsed is Dictionary else {}

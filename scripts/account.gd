@@ -186,6 +186,8 @@ func logout() -> void:
 	if _dirty:
 		Global.save_game()
 		await _upload()
+		if not is_logged_in():
+			return # the server had already ended the login
 	_request(HTTPClient.METHOD_POST, "logout") # best effort; the token is dropped either way
 	_drop_account()
 
@@ -363,7 +365,12 @@ func _upload() -> void:
 ## otherwise the one passed in. With none, MailClient registers a new one and
 ## _on_mail_registered() links it.
 func _link_mail(device_mail: Dictionary) -> void:
+	if not is_logged_in():
+		return
+	var sent_session := session
 	var res := await _request(HTTPClient.METHOD_POST, "mail", device_mail)
+	if session != sent_session:
+		return # logged out meanwhile; _drop_account() has picked the mail file
 	if not res.ok:
 		MailClient.use_account_file(_mail_path())
 		return
@@ -417,6 +424,23 @@ func _ask_bring_progress() -> bool:
 	var fresh: bool = dialog.get_meta("fresh", false)
 	layer.queue_free()
 	return not fresh
+
+
+## Tells the player why their progress just changed to this device's own save.
+func _show_logged_out() -> void:
+	var dialog := AcceptDialog.new()
+	dialog.title = "You've been logged out"
+	dialog.dialog_text = ("Your login ended or your account was deleted, so this device "
+		+ "is back to its own save.\n\n"
+		+ "If you still have your account, log in again to load its progress.")
+	dialog.dialog_autowrap = true
+	var layer := CanvasLayer.new()
+	layer.layer = 20
+	get_tree().root.add_child(layer)
+	layer.add_child(dialog)
+	dialog.confirmed.connect(layer.queue_free)
+	dialog.canceled.connect(layer.queue_free)
+	dialog.popup_centered(Vector2i(520, 0))
 
 
 ## Logged out, or the server no longer knows the session.
@@ -481,12 +505,15 @@ func _mail_path(id := account_id) -> String:
 	return "user://mail_%s.cfg" % id.validate_filename()
 
 
-## Makes one API call and returns {ok, code, data, error}.
+## Makes one API call and returns {ok, code, data, error}. A reply that arrives
+## after the login it was sent with has ended counts as failed, so it can't
+## touch the save that is open now.
 func _request(method: HTTPClient.Method, action: String, body = null,
 		extra_headers: Array = []) -> Dictionary:
 	var http := HTTPRequest.new()
 	http.timeout = 20.0
 	add_child(http)
+	var sent_session := session
 
 	var headers := PackedStringArray(["Content-Type: application/json"])
 	if is_logged_in():
@@ -501,6 +528,8 @@ func _request(method: HTTPClient.Method, action: String, body = null,
 
 	var result: Array = await http.request_completed
 	http.queue_free()
+	if session != sent_session:
+		return {"ok": false, "code": 0, "data": {}, "error": "You're no longer logged in."}
 	var code: int = result[1]
 	var parsed = JSON.parse_string((result[3] as PackedByteArray).get_string_from_utf8())
 	var data: Dictionary = parsed if parsed is Dictionary else {}
@@ -510,6 +539,8 @@ func _request(method: HTTPClient.Method, action: String, body = null,
 	if code == 401 and is_logged_in():
 		push_warning("Cat Game: session rejected; logging out.")
 		_drop_account()
+		if not _busy_login: # a login that fails shows login_error instead
+			_show_logged_out()
 	if code < 200 or code >= 300:
 		return {"ok": false, "code": code, "data": data,
 			"error": str(data.get("error", "Something went wrong (%d)." % code))}
