@@ -11,7 +11,7 @@ const COLOR_OK := Color(0.4, 0.85, 0.4)
 const COLOR_HINT := Color(0.7, 0.7, 0.7)
 const FOOD_BAG_ICON := "res://sprites/mood_and_room_icons/food_bag.png"
 const LITTER_MAT_ICON := "res://sprites/mood_and_room_icons/litter_bag.png"
-const CAT_WASH_ICON := "res://sprites/hub_props/Cat Wash/cat_wash.png"
+const CAT_WASH_ICON := "res://sprites/mood_and_room_icons/cat_wash.png"
 const BUILD_HINT := "Place it in the hallway from the Workshop door."
 
 var _panel: PanelContainer

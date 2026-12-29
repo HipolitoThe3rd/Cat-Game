@@ -13,7 +13,7 @@ const PROPS := {
 	"cat_wash": {"scene": preload("res://scenes/prefabs/cat_wash.tscn"),
 		"foot": Vector2(0, 95), "y": 600.0, "min_y": 540.0, "max_y": 630.0},
 	"food_bag": {"scene": preload("res://scenes/prefabs/food_bag.tscn"),
-		"foot": Vector2(0, 53), "y": 560.0, "min_y": 510.0, "max_y": 630.0},
+		"foot": Vector2(0, 58), "y": 560.0, "min_y": 510.0, "max_y": 630.0},
 	"litter_mat": {"scene": preload("res://scenes/prefabs/litter_mat.tscn"),
 		"foot": Vector2(0, 30), "y": 615.0, "min_y": 550.0, "max_y": 635.0},
 }
